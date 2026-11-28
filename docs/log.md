@@ -296,3 +296,7 @@ New note [Merge and Automate - 2026-11-20](Specs%20&%20ADRs/Merge%20and%20Automa
 ## 2026-11-20: added Closed-Network Monorepo Rollout
 
 New note [Closed-Network Monorepo Rollout - 2026-11-20](Specs%20&%20ADRs/Closed-Network%20Monorepo%20Rollout%20-%202026-11-20.md): one GitLab include that records every job of a monorepo, Behave and BehaveX in `qasight init --scan`, and the fixes a monorepo trial showed. Linked from the Specs README and the docs site menu.
+
+## 2026-11-28: added Agent-Ready Failures and Evidence Checks
+
+New note [Agent-Ready Failures and Evidence Checks - 2026-11-28](Specs%20&%20ADRs/Agent-Ready%20Failures%20and%20Evidence%20Checks%20-%202026-11-28.md): failure briefs, MCP drill-down, evidence checks and `expect:`, triage skills, flaky categories, CTRF, `--repeat-new`, issue reopen and Jira. Linked from the Specs README and the docs site menu.

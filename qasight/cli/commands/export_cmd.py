@@ -3,7 +3,8 @@
 The manager report as PDF, PNG, HTML, PowerPoint, Excel, CSV or JSON, and also
 ``site`` (the read-only static site, was ``export-site``), ``badge`` (was
 ``badge``), ``markdown`` (was ``report markdown``) and ``annotations`` (was
-``report annotations``). The format can be left out when ``--out`` says it:
+``report annotations``) and ``ctrf`` (one run as a CTRF report; ``--run ID``, else
+the latest run of ``--cycle``). The format can be left out when ``--out`` says it:
 ``-o report.pdf``, ``-o badge.svg``, ``-o summary.md``, ``-o site`` (a folder). Options the
 delegated command takes (``--base-path``, ``--format json``, ``--run-url``) pass
 through. The old command names keep working.
@@ -40,7 +41,7 @@ def export(
     fmt: str | None = typer.Argument(
         None,
         help="pdf, png, html, pptx, xlsx, csv, json (the manager report), or site, badge, "
-        "markdown, annotations (default: from --out).",
+        "markdown, annotations, ctrf (one run, CTRF JSON; --run ID) (default: from --out).",
     ),
     out: Path | None = typer.Option(
         None,
@@ -72,6 +73,9 @@ def export(
         fmt = _format_from_out(out)
     if fmt in DELEGATES:
         _delegate(fmt, out=out, cycle=cycle, extra=list(ctx.args))
+        return
+    if fmt == "ctrf":
+        _export_ctrf(out=out, cycle=cycle, extra=list(ctx.args))
         return
     if ctx.args:
         typer.echo(f"unexpected arguments for the report: {' '.join(ctx.args)}", err=True)
@@ -112,6 +116,34 @@ def export(
         f"{k.cycles} cycle{'' if k.cycles == 1 else 's'} "
         f"({len(data) / 1024:.0f} KB)"
     )
+
+
+def _export_ctrf(*, out: Path | None, cycle: list[str], extra: list[str]) -> None:
+    """One run as CTRF JSON: ``--run ID`` (or its first characters), else the latest run."""
+    import json
+
+    from qasight.cli.run_ref import RunRefError, resolve_run
+    from qasight.services.ctrf_export import run_to_ctrf
+
+    ref = "latest"
+    if extra[:1] == ["--run"] and len(extra) == 2:
+        ref = extra[1]
+    elif extra:
+        typer.echo(f"unexpected arguments for ctrf: {' '.join(extra)}", err=True)
+        raise typer.Exit(code=int(EngineExitCode.INVALID_INPUT))
+    cycles = [c.strip() for c in cycle if c.strip()]
+    try:
+        run = resolve_run(ref, cycle=cycles[0] if cycles else None)
+    except RunRefError as exc:
+        typer.echo(f"error: {exc}.", err=True)
+        raise typer.Exit(code=int(EngineExitCode.INVALID_INPUT)) from None
+    text = json.dumps(run_to_ctrf(run), indent=2) + "\n"
+    if out is None or str(out) == "-":
+        typer.echo(text, nl=False)
+        return
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    typer.echo(f"{out}: run {run.run_id[:8]} of {run.cycle} as CTRF")
 
 
 def _delegate(fmt: str, *, out: Path | None, cycle: list[str], extra: list[str]) -> None:

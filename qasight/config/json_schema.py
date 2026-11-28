@@ -214,6 +214,46 @@ def build_json_schema() -> dict[str, Any]:
                 "default": 1,
                 "description": "How many stages may run at once. 1 (the default) runs them in order.",
             },
+            "expect": {
+                "type": "object",
+                "description": (
+                    "What a run must show to count as evidence; a broken rule makes a "
+                    "passing run exit 1. Off when absent."
+                ),
+                "additionalProperties": False,
+                "properties": {
+                    "tests": {
+                        "type": "array",
+                        "items": {"type": "string", "minLength": 1},
+                        "description": "Tests that must have run (name, full name or part).",
+                    },
+                    "min_tests": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "At least this many tests ran.",
+                    },
+                    "pass_rate": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100,
+                        "description": "Percent of the tests that ran (not skipped) that passed.",
+                    },
+                    "max_failures": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "At most this many failed or broken tests.",
+                    },
+                    "no_new_failures": {
+                        "type": "boolean",
+                        "description": "No test fails that passed on the run's baseline.",
+                    },
+                    "max_duration_s": {
+                        "type": "number",
+                        "minimum": 0,
+                        "description": "The run took at most this many seconds.",
+                    },
+                },
+            },
             "trigger": {
                 "type": "object",
                 "description": "Run the cycle only when files matching these globs changed.",

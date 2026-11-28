@@ -67,6 +67,10 @@ class FlakyTest:
     # and minutes of CI spent on its retries plus its share of those red runs.
     red_runs: int = 0
     cost_minutes: float = 0.0
+    # Root-cause category from its failure messages and timings (services/flaky_categories.py):
+    # "timeout", "network", "concurrency", ... or "" when no rule points one way.
+    category: str = ""
+    category_evidence: str = ""
 
 
 @dataclass(frozen=True)
@@ -188,9 +192,14 @@ def classify(key: str, observations: list[dict[str, Any]]) -> FlakyTest | None:
         reasons.append(f"flipped {flips} times {where}")
     if not reasons:
         return None
+    from qasight.services.flaky_categories import categorize
+
+    category, evidence = categorize(observations)
     latest = observations[-1]
     steps = max(1, len(outcomes) - len(lanes))
     return FlakyTest(
+        category=category,
+        category_evidence=evidence,
         key=key[:80],
         name=str(latest.get("name") or key)[:120],
         group=str(latest.get("group") or "(ungrouped)")[:100],

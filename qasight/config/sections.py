@@ -80,6 +80,8 @@ def parse_cycle(
     max_parallel_stages = _parse_max_parallel_stages(
         cycle_raw.get("max_parallel_stages", 1), cycle_name=cycle_name, stages=stages
     )
+    from qasight.config.expectations import parse_expectations
+
     return Plan(
         name=cycle_name,
         description=description,
@@ -87,6 +89,7 @@ def parse_cycle(
         trigger=trigger,
         quarantine=quarantine,
         max_parallel_stages=max_parallel_stages,
+        expect=parse_expectations(cycle_raw.get("expect"), where=f"cycle {cycle_name!r}"),
     )
 
 
