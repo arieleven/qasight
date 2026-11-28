@@ -136,6 +136,7 @@ nav:
       - Rename to QASight: Specs & ADRs/Rename to QASight - 2026-11-04.md
       - QASight Logo: Specs & ADRs/QASight Logo - 2026-11-05.md
       - MCP Server: Specs & ADRs/MCP Server - 2026-11-01.md
+      - Agent-Ready Failures: Specs & ADRs/Agent-Ready Failures and Evidence Checks - 2026-11-28.md
       - Affected Test Selection: Specs & ADRs/Affected Test Selection - 2026-10-30.md
       - Resource Pools and Leases: Specs & ADRs/Resource Pools and Leases - 2026-10-26.md
       - Resource Lifecycle Hooks: Specs & ADRs/Resource Lifecycle Hooks - 2026-10-26.md

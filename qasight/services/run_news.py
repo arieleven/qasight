@@ -20,6 +20,9 @@ from qasight.history.views import CompletedRunView
 
 # Tests listed per kind; the rest are counted.
 MAX_LISTED = 5
+# Briefs attached to the news: this many distinct causes, each at most this long.
+MAX_BRIEFS = 3
+BRIEF_CHARS = 1_500
 _FAILED = frozenset({"failed", "broken"})
 
 
@@ -31,6 +34,8 @@ class NewsFailure:
     # Failed runs in a row, this one included.
     failing_runs: int
     flaky: bool
+    # Failures with the same first error line share it (services/failure_brief.py).
+    group_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -59,6 +64,9 @@ class RunNews:
     newly_flaky: tuple[str, ...] = ()
     slower: tuple[NewsSlower, ...] = ()
     counts: dict[str, int] = field(default_factory=dict)
+    # Rule-based briefs of the first failures with distinct causes, new ones first,
+    # so an agent reading ``plan_finished`` has the cause without another call.
+    briefs: tuple[dict[str, str], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -90,6 +98,8 @@ def run_news(run_id: str) -> RunNews | None:
     failures = load_run_failures(run.run_id)
     tests = failures.tests if failures else ()
 
+    from qasight.services.failure_brief import group_id
+
     def as_news(t: Any) -> NewsFailure:
         first = (t.message or "").strip().splitlines()
         return NewsFailure(
@@ -98,6 +108,7 @@ def run_news(run_id: str) -> RunNews | None:
             message=first[0][:200] if first else "",
             failing_runs=t.failing_runs,
             flaky=t.flaky,
+            group_id=group_id(t.message or ""),
         )
 
     new = [as_news(t) for t in tests if t.new]
@@ -142,6 +153,7 @@ def run_news(run_id: str) -> RunNews | None:
             slower = []
 
     return RunNews(
+        briefs=_briefs(run, tests),
         run_id=run.run_id,
         cycle=cycle,
         outcome="failed" if _failed(run) else "passed",
@@ -163,6 +175,30 @@ def run_news(run_id: str) -> RunNews | None:
             "slower": len(slower),
         },
     )
+
+
+def _briefs(run: CompletedRunView, tests: Any) -> tuple[dict[str, str], ...]:
+    """Briefs of the first failing test of each of the first few causes (``tests`` are new first)."""
+    if not tests:
+        return ()
+    from qasight.history.cases import cases_for_run
+    from qasight.services.failure_brief import group_id
+    from qasight.services.failure_lookup import brief_for
+
+    cases = cases_for_run(run)
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for t in tests:
+        gid = group_id(t.message or "") or t.key
+        if gid in seen or len(out) >= MAX_BRIEFS or t.key not in cases:
+            continue
+        seen.add(gid)
+        try:
+            brief = brief_for(run, t.key, cases[t.key], max_chars=BRIEF_CHARS)
+        except Exception:  # noqa: BLE001 - never fail a run over its summary
+            continue
+        out.append({"test": t.full_name or t.name, "group_id": gid, "brief": brief.render()})
+    return tuple(out)
 
 
 def _ms(value: int | None) -> str:

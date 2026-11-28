@@ -13,6 +13,7 @@ from qasight.services.delta_service import (
     InvalidRunIdError,
     RunNotFoundComparisonError,
 )
+from qasight.services.flaky_categories import LABELS as CATEGORY_LABELS
 from qasight.services.flaky_service import DEFAULT_WINDOW, FlakyTest, find_flaky_tests
 from qasight.services.releases import ReleaseSummary, list_releases, load_release
 from qasight.services.run_snapshot_diff import diff_run_snapshots
@@ -246,6 +247,9 @@ def get_flaky_tests(
                     owners=owners[t.key],
                 ),
                 reasons=list(t.reasons),
+                category=t.category,
+                category_label=CATEGORY_LABELS.get(t.category, ""),
+                category_evidence=t.category_evidence,
                 retried=t.retried,
                 red_runs=t.red_runs,
                 cost_minutes=t.cost_minutes,

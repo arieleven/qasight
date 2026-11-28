@@ -3352,6 +3352,21 @@
       },
       "FlakyTestItem": {
         "properties": {
+          "category": {
+            "default": "",
+            "title": "Category",
+            "type": "string"
+          },
+          "category_evidence": {
+            "default": "",
+            "title": "Category Evidence",
+            "type": "string"
+          },
+          "category_label": {
+            "default": "",
+            "title": "Category Label",
+            "type": "string"
+          },
           "cost_minutes": {
             "default": 0.0,
             "title": "Cost Minutes",
@@ -3466,6 +3481,9 @@
           "owners",
           "issue_url",
           "reasons",
+          "category",
+          "category_label",
+          "category_evidence",
           "retried",
           "red_runs",
           "cost_minutes",

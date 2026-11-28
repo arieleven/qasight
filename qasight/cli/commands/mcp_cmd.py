@@ -102,6 +102,12 @@ def install_cmd(
     allow_writes: bool = typer.Option(
         False, "--allow-writes", help="Let the agent mark failure causes too."
     ),
+    skills: bool = typer.Option(
+        True,
+        "--skills/--no-skills",
+        help="With claude-code, also add the 'why is CI red' and 'triage this flaky test' "
+        "skills to .claude/skills/ (an existing file is kept).",
+    ),
 ) -> None:
     """Add `qasight mcp` to a coding agent's MCP config for this project."""
     from qasight.services.mcp_install import CLIENTS, install
@@ -120,6 +126,18 @@ def install_cmd(
         typer.echo(f"Not written: {exc}", err=True)
         raise typer.Exit(int(EngineExitCode.INVALID_INPUT)) from None
     typer.echo(f"{'Updated' if result.replaced else 'Added'} qasight in {result.path}.")
+    if skills and name == "claude-code":
+        from qasight.services.mcp_install import install_skills
+
+        try:
+            for skill in install_skills(project):
+                rel = skill.path.relative_to(project)
+                if skill.status == "added":
+                    typer.echo(f"Added skill {rel}.")
+                elif skill.status == "kept":
+                    typer.echo(f"Kept {rel} (it differs; delete it to get this version).")
+        except OSError as exc:
+            typer.echo(f"Skills not written: {exc}", err=True)
     try:
         import mcp as _sdk  # noqa: F401
     except ModuleNotFoundError:

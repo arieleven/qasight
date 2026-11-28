@@ -6,6 +6,12 @@ Each client keeps the same ``{"command", "args"}`` block in a different file
 git, so they name ``qasight`` and the config relative to the project; Claude
 Desktop's file is per machine and gets absolute paths. Other servers in the
 file are kept; an older ``qasight`` entry is replaced.
+
+For Claude Code it also adds two skills to the project (``.claude/skills/``): "why is
+CI red" and "triage this flaky test". The MCP tools return data; the skills tell the
+agent how to reason over it (label each failure new, flaky, known or infrastructure;
+fix the root cause, never loosen a timeout or an assertion). A skill file someone
+changed is left as it is.
 """
 
 from __future__ import annotations
@@ -19,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_NAME = "qasight"
+SKILLS: tuple[str, ...] = ("qasight-why-ci-red", "qasight-triage-flaky")
 CLIENTS: tuple[str, ...] = ("claude-code", "cursor", "vscode", "claude-desktop")
 
 
@@ -109,3 +116,40 @@ def install(
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     return InstallResult(path=path, replaced=replaced)
+
+
+@dataclass(frozen=True)
+class SkillResult:
+    path: Path
+    # "added", "same" (already this version) or "kept" (differs; left as it is).
+    status: str
+
+
+def skill_text(name: str) -> str:
+    from importlib import resources
+
+    return (
+        resources.files("qasight")
+        .joinpath("templates", "skills", name, "SKILL.md")
+        .read_text(encoding="utf-8")
+    )
+
+
+def install_skills(project: Path) -> list[SkillResult]:
+    """Write the QASight skills into ``project/.claude/skills/``; an existing file is kept.
+
+    A file that differs from this version's (edited, or from an older QASight) is never
+    overwritten; delete it and run ``qasight mcp install`` again for the new one.
+    """
+    out: list[SkillResult] = []
+    for name in SKILLS:
+        text = skill_text(name)
+        path = project / ".claude" / "skills" / name / "SKILL.md"
+        if path.exists():
+            same = path.read_text(encoding="utf-8") == text
+            out.append(SkillResult(path, "same" if same else "kept"))
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        out.append(SkillResult(path, "added"))
+    return out

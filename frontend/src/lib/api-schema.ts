@@ -2522,6 +2522,21 @@ export interface components {
         /** FlakyTestItem */
         FlakyTestItem: {
             /**
+             * Category
+             * @default
+             */
+            category: string;
+            /**
+             * Category Evidence
+             * @default
+             */
+            category_evidence: string;
+            /**
+             * Category Label
+             * @default
+             */
+            category_label: string;
+            /**
              * Cost Minutes
              * @default 0
              */

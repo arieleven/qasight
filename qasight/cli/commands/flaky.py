@@ -145,7 +145,8 @@ def flaky(
             escape(t.group),
             f"{t.passed} / {t.failed}",
             str(t.flips),
-            escape("; ".join(t.reasons)),
+            escape("; ".join(t.reasons))
+            + (f"\n[muted]Likely: {escape(_category(t.category))}[/]" if t.category else ""),
             history,
             "[warn]yes[/]" if t.quarantined else "",
         )
@@ -164,6 +165,12 @@ def flaky(
         )
         console.print(escape(snippet), highlight=False)
     raise typer.Exit(code=exit_code)
+
+
+def _category(name: str) -> str:
+    from qasight.services.flaky_categories import LABELS
+
+    return LABELS.get(name, name)
 
 
 def _quarantine_all(cycle: str, tests: list) -> set[str]:  # type: ignore[type-arg]
