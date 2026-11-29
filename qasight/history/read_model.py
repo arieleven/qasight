@@ -6,7 +6,7 @@ works the same on SQLite, Postgres and MySQL and never touches SQL directly.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable
 from typing import Any
 
 from qasight.history.report_links import local_report_links
@@ -78,20 +78,18 @@ def list_run_sessions(
     *,
     limit: int = 30,
     cycle: str | None = None,
-    where: Mapping[str, Iterable[str]] | None = None,
+    keep: Callable[[CompletedRunView], bool] | None = None,
 ) -> list[RunSessionView]:
     """Recent runs with the report links available for each, optionally only ``cycle``'s.
 
-    ``where`` (``{"hardware": ("gen4",)}``) keeps the runs that ran there, or that have
-    a test that did (``qasight/services/dimensions.py``); up to :data:`WHERE_SCAN` recent
-    runs are looked through to fill ``limit``.
+    ``keep`` filters the runs (the API passes a ``where`` filter built in
+    ``qasight/services/dimensions.py``); up to :data:`WHERE_SCAN` recent runs are
+    looked through to fill ``limit``.
     """
-    if where:
-        from qasight.services.dimensions import run_matches
-
+    if keep is not None:
         scan = max(WHERE_SCAN, limit)
         pool = list_cycle_runs(cycle, limit=scan) if cycle else list_recent_runs(limit=scan)
-        runs = [r for r in pool if run_matches(r, where)][: max(1, limit)]
+        runs = [r for r in pool if keep(r)][: max(1, limit)]
     else:
         runs = (
             list_cycle_runs(cycle, limit=max(1, limit)) if cycle else list_recent_runs(limit=limit)

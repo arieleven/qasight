@@ -9,6 +9,7 @@ from qasight.config.loader import discover_and_load
 from qasight.history.read_model import get_run, list_run_sessions
 from qasight.history.report_links import local_report_links
 from qasight.history.snapshots import snapshot_file_names, snapshot_url_base
+from qasight.services.dimensions import run_matches
 from qasight.services.run_failures import load_run_failures
 from qasight_api.models import (
     DeleteRunsRequest,
@@ -48,7 +49,9 @@ def list_runs(
     """Recent runs, newest first; ``cycle`` keeps only that cycle's, ``where`` only matching hardware."""
     filters = where_filter(where)
     sessions = (
-        list_run_sessions(limit=limit, cycle=cycle or None, where=filters)
+        list_run_sessions(
+            limit=limit, cycle=cycle or None, keep=lambda run: run_matches(run, filters)
+        )
         if filters
         else list_run_sessions(limit=limit, cycle=cycle or None)
     )
