@@ -2,7 +2,7 @@
 type: architecture
 status: current
 created: 2026-06-25
-updated: 2026-11-20
+updated: 2026-11-29
 ---
 
 # Architecture Overview
@@ -253,6 +253,9 @@ Resource pool leases (`qasight/resources/store.py`, tables `resource_item`, `res
 | Report | `GET /report` (`?period=&cycle=`), `GET /report/export?format=pdf\|pptx\|xlsx\|png\|html\|csv\|json` |
 | Analytics | `GET /analytics/delta`, `GET /analytics/delta/cases`, `GET /analytics/flaky`, `GET /dashboard/overview`, `GET /dashboard/runs/recent` |
 | AI (bring your own key) | `GET /ai/config/status`, `PUT /ai/config`, `GET /runs/{id}/ai-summary`, `POST /runs/{id}/ai-summary:generate`, `POST /ask` |
+| Triage and Jira | `PUT /triage`, `GET /triage/accuracy`, `GET /jira`, `POST /jira/issues` |
+| Live results | `POST /live-runs`, `GET /live-runs` (sessions in table `live_session`, shared by every worker) |
+| ReportPortal agents | `/api/v1/{project}/…` and `/api/v2/{project}/…` (launch, item, log, finish), `GET /api/info`, outside `/api/v1`'s own routes; see [Moving from ReportPortal](../Processes%20&%20Guides/Moving%20from%20ReportPortal.md) |
 | Badge | `GET /badge.svg`, `GET /badge.json` (`?cycle=`) |
 | Health | `GET /health/live`, `GET /health/ready` |
 

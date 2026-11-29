@@ -144,7 +144,8 @@ def ingest_report_files(
 ) -> IngestOutcome:
     """Record the result files ``write`` puts in the folder it is given as one run of *cycle*.
 
-    One ``junit`` stage, the same engine, run record and reporters as ``qasight ingest``.
+    The server-side builders (an upload, a ReportPortal launch) write their files with
+    it: one ``junit`` stage, the same engine, run record and reporters as ``qasight ingest``.
     On the team server (:func:`separate_process`) the recording runs in a worker process,
     so a big upload doesn't hold up the API's other requests. Raises
     :class:`ConfigValidationError` for an unsafe cycle or stage name.

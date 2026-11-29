@@ -123,6 +123,7 @@ def _register_commands() -> None:
     from qasight.cli.commands import ai as ai_mod
     from qasight.cli.commands import backup as backup_mod
     from qasight.cli.commands import badge as badge_mod
+    from qasight.cli.commands import case_study_cmd as case_study_mod
     from qasight.cli.commands import ci_cmd as ci_mod
     from qasight.cli.commands import clean as clean_mod
     from qasight.cli.commands import config as config_cmd
@@ -134,6 +135,7 @@ def _register_commands() -> None:
     from qasight.cli.commands import export_site as export_site_mod
     from qasight.cli.commands import flaky as flaky_mod
     from qasight.cli.commands import help_cmd as help_mod
+    from qasight.cli.commands import import_cmd as import_mod
     from qasight.cli.commands import ingest as ingest_mod
     from qasight.cli.commands import init_cmd as init_cmd_mod
     from qasight.cli.commands import issues as issues_mod
@@ -151,6 +153,7 @@ def _register_commands() -> None:
     from qasight.cli.commands import scorecard as scorecard_mod
     from qasight.cli.commands import server_cmd as server_mod
     from qasight.cli.commands import split as split_mod
+    from qasight.cli.commands import triage_cmd as triage_mod
     from qasight.cli.commands import try_cmd, ui_cmd
     from qasight.cli.commands import users as users_cmd
     from qasight.cli.commands import version as version_cmd
@@ -346,6 +349,23 @@ def _register_commands() -> None:
         group=True,
     )
     _add(
+        triage_mod.app,
+        CommandSpec(
+            "triage",
+            "How often a cause suggested from similar marked failures would have been right.",
+            "More: understand",
+        ),
+        group=True,
+    )
+    _add(
+        case_study_mod.case_study,
+        CommandSpec(
+            "case-study",
+            "Before/after numbers for a team that switched to QASight, as Markdown.",
+            "More: reports and alerts",
+        ),
+    )
+    _add(
         otel_mod.otel,
         CommandSpec(
             "otel",
@@ -419,6 +439,15 @@ def _register_commands() -> None:
         CommandSpec(
             "users",
             "Team server accounts and roles (TESTO_AUTH=accounts).",
+            "More: setup and team server",
+        ),
+        group=True,
+    )
+    _add(
+        import_mod.app,
+        CommandSpec(
+            "import",
+            "Import a ReportPortal project's launches and failure decisions as run history.",
             "More: setup and team server",
         ),
         group=True,
