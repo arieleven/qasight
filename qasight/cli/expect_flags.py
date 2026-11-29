@@ -13,7 +13,7 @@ TEST_HELP = (
     "Exit 1 if it didn't, even when everything passed."
 )
 MIN_TESTS_HELP = "At least this many tests must have run (skipped ones don't count); else exit 1."
-PASS_RATE_HELP = "Percent of the tests that ran that must pass (0-100); else exit 1."
+PASS_RATE_HELP = "Percent of the tests that ran that must pass (0-100); else exit 1."  # nosec B105 - help text
 MAX_FAILURES_HELP = "At most this many failed tests; else exit 1."
 NO_NEW_HELP = "Exit 1 when a test fails that passed on the run's baseline (a PR's target branch)."
 MAX_DURATION_HELP = "The run must take at most this many seconds; else exit 1."

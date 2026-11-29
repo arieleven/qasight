@@ -22,10 +22,13 @@ from __future__ import annotations
 
 import functools
 import importlib
+import logging
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from qasight.config.schema import QuarantineRule
@@ -182,6 +185,7 @@ class HistoryTools:
             try:
                 brief = brief_for(run, t.key, case, max_chars=INLINE_BRIEF_CHARS)
             except Exception:  # noqa: BLE001 - a missing brief must never hide the list
+                logger.debug("no failure brief for %s", t.key, exc_info=True)
                 continue
             briefs.append({"test": t.full_name or t.name, "group_id": gid, "brief": brief.render()})
         return {

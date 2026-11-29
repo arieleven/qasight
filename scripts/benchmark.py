@@ -32,7 +32,7 @@ import platform
 import random
 import socket
 import statistics
-import subprocess
+import subprocess  # nosec B404 - starts the API server under test with an argv list, no shell
 import sys
 import tempfile
 import time
@@ -41,7 +41,7 @@ from typing import Any
 
 import requests
 
-TOKEN = "benchmark-token"
+TOKEN = "benchmark-token"  # nosec B105 - throwaway token for a local benchmark server
 CYCLE = "bench"
 
 
@@ -73,7 +73,7 @@ def _junit(run: int, tests: int, rng: random.Random) -> bytes:
 
 
 def _ingest(base: str, run: int, tests: int, seed: int) -> float:
-    rng = random.Random(seed + run)
+    rng = random.Random(seed + run)  # nosec B311 - repeatable test data, not security
     data = _junit(run, tests, rng)
     started = time.perf_counter()
     resp = requests.post(
@@ -169,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
             "TESTO_WORKERS": str(args.workers),
             "TESTO_RUN_QUEUE": "db",
         }
-        server = subprocess.Popen(
+        server = subprocess.Popen(  # nosec B603 - fixed argv: this Python running qasight_api
             [sys.executable, "-c", "from qasight_api.main import run; raise SystemExit(run())"],
             cwd=home,
             env=env,

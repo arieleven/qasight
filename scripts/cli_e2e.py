@@ -67,7 +67,8 @@ class Mcp:
     def request(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         self.next_id += 1
         self._send({"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params or {}})
-        assert self.proc.stdout is not None
+        if self.proc.stdout is None:
+            raise RuntimeError("the MCP server has no stdout pipe")
         while True:
             line = self.proc.stdout.readline()
             if not line:
@@ -91,7 +92,8 @@ class Mcp:
         self._send({"jsonrpc": "2.0", "method": method})
 
     def _send(self, message: dict[str, Any]) -> None:
-        assert self.proc.stdin is not None
+        if self.proc.stdin is None:
+            raise RuntimeError("the MCP server has no stdin pipe")
         self.proc.stdin.write(json.dumps(message) + "\n")
         self.proc.stdin.flush()
 
@@ -140,7 +142,8 @@ def main() -> None:
     )
     match = re.search(r"Recorded run ([0-9a-f-]{36})", ingested.stdout)
     check(match is not None, "ingest prints the recorded run's id")
-    assert match is not None
+    if match is None:
+        raise SystemExit("ingest printed no run id")
     ingest_id = match.group(1)
 
     mcp = Mcp(demo, env)

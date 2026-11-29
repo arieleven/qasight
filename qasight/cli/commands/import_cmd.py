@@ -17,7 +17,7 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 
-TOKEN_ENV = "TESTO_RP_TOKEN"
+TOKEN_ENV = "TESTO_RP_TOKEN"  # nosec B105 - the name of an environment variable, not a token
 
 
 @app.command("reportportal")

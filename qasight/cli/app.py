@@ -7,6 +7,7 @@ optional database layer.
 
 from __future__ import annotations
 
+import logging
 import sys
 from dataclasses import dataclass
 from typing import Any
@@ -108,7 +109,7 @@ def _main(
 
         apply_project_settings()
     except Exception:  # noqa: BLE001 — settings never stop a command; doctor reports them
-        pass
+        logging.getLogger(__name__).debug("could not apply qasight.yaml settings", exc_info=True)
 
 
 def _register_commands() -> None:
