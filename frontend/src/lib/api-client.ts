@@ -20,6 +20,14 @@ export type CycleDetailResponse = Schemas["CycleDetailResponse"];
 
 export type RunListItem = Schemas["RunListItem"];
 export type RunListResponse = Schemas["RunListResponse"];
+export type HardwareResponse = Schemas["HardwareResponse"];
+export type HardwareValueItem = Schemas["HardwareValueItem"];
+export type CurvePointItem = Schemas["CurvePointItem"];
+export type MatrixResponse = Schemas["MatrixResponse"];
+export type MatrixCellItem = Schemas["MatrixCellItem"];
+export type PerfResponse = Schemas["PerfResponse"];
+export type PerfItemModel = Schemas["PerfItemModel"];
+export type PerfSeriesResponse = Schemas["PerfSeriesResponse"];
 export type DeleteRunsResponse = Schemas["DeleteRunsResponse"];
 export type RunSettings = Schemas["RunSettingsResponse"];
 export type StageHealth = Schemas["StageHealth"];
@@ -185,6 +193,15 @@ async function apiFile(path: string): Promise<{ blob: Blob; filename: string | n
 
 export type ReportFormat = "pdf" | "png" | "html" | "pptx" | "xlsx" | "csv" | "json";
 
+/** Query parameters from the options that have a value (empty strings and undefined are left out). */
+function definedParams(opts: Record<string, string | number | undefined>): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(opts)) {
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  return params;
+}
+
 export const apiClient = {
   createCycleExecution(cycle: string, payload: CycleExecutionRequest): Promise<CycleExecutionAccepted> {
     return api<CycleExecutionAccepted>(`/api/v1/cycles/${encodeURIComponent(cycle)}/executions`, {
@@ -234,6 +251,18 @@ export const apiClient = {
   },
   getRunSettings(): Promise<RunSettings> {
     return api<RunSettings>("/api/v1/run-settings");
+  },
+  getHardware(opts: { by?: string; cycle?: string; where?: string }): Promise<HardwareResponse> {
+    return api<HardwareResponse>(`/api/v1/analytics/hardware?${definedParams(opts)}`);
+  },
+  getMatrix(opts: { rows?: string; cols?: string; cycle?: string; expect?: string; where?: string }): Promise<MatrixResponse> {
+    return api<MatrixResponse>(`/api/v1/analytics/matrix?${definedParams(opts)}`);
+  },
+  getPerf(opts: { cycle: string; where?: string; threshold?: number }): Promise<PerfResponse> {
+    return api<PerfResponse>(`/api/v1/analytics/perf?${definedParams(opts)}`);
+  },
+  getPerfSeries(opts: { cycle: string; key: string; metric: string; by?: string; where?: string }): Promise<PerfSeriesResponse> {
+    return api<PerfSeriesResponse>(`/api/v1/analytics/perf/series?${definedParams(opts)}`);
   },
   listCycles(): Promise<CycleListResponse> {
     return api<CycleListResponse>("/api/v1/cycles");

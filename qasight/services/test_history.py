@@ -294,7 +294,8 @@ def load_test_history(cycle: str, key: str, *, window: int = DEFAULT_WINDOW) -> 
             message=str(case.get("message") or ""),
             branch=run.branch,
             flip_rate=rate,
-            environment=run.environment,
+            # What this test ran on: the run's environment plus its own node or leased key.
+            environment=flaky_service.observation(run, case).get("environment"),
         )
         for (run, case), rate in reversed(list(zip(observed, rates, strict=True)))
     )

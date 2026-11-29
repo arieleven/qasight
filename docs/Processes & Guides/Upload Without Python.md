@@ -2,7 +2,7 @@
 type: guide
 status: current
 created: 2026-11-20
-updated: 2026-11-20
+updated: 2026-11-29
 ---
 
 # Upload Without Python
@@ -41,7 +41,7 @@ Files, folders and globs work as they do for [`qasight ingest`](../CLI%20Command
 | `--token TOKEN` | `$TESTO_API_TOKEN` | Its API token (never printed) |
 | `--cycle NAME` | the current folder's name | Cycle to record the run under; keep it the same for the same suite |
 | `--stage NAME`, `--tier TIER` | `junit`, `unit` | As for `qasight ingest` |
-| `--env KEY=VALUE` | `$TESTO_ENV`, else `os=<runner OS>` in CI | What the run tested on, repeatable |
+| `--env KEY=VALUE` | `$TESTO_ENV`, else `os=<runner OS>` in CI | What the run tested on, repeatable (`hardware=gen4`); `$TESTO_SITE` adds `site=<it>` unless a site is named |
 | `--release NAME` | `$TESTO_RELEASE`, else the git tag CI builds | The release it tested |
 | `--repository NAME` | the CI provider's variables | `owner/name` |
 | `--json` (or `--ci`) | off | One JSON object on stdout instead of text |

@@ -13,6 +13,9 @@ same environment always compare equal. It comes from, first to last:
    (:func:`~qasight.services.ci_provenance.ci_os`), so an OS matrix is kept apart
    with no setup. ``TESTO_AUTO_METADATA=0`` turns this off.
 
+``TESTO_SITE=tlv`` adds ``site=tlv`` to whichever of those applies, for labs
+spread over several sites that share one team server.
+
 Flaky detection keeps each environment apart, so a test that always fails on one
 browser is "fails on firefox", not "flaky". Outside CI an unset environment is
 one environment, as before.
@@ -25,6 +28,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 ENV_VAR = "TESTO_ENV"
+SITE_VAR = "TESTO_SITE"
 METADATA_KEY = "environment"
 MAX_KEYS = 8
 _KEY = re.compile(r"[^a-z0-9_.-]+")
@@ -94,7 +98,11 @@ def from_allure(root: Path) -> str:
 
 def resolve(explicit: str | None, environ: Mapping[str, str], results_root: Path | None) -> str:
     """The run's environment: ``explicit``, else ``TESTO_ENV``, else Allure's file, else
-    the CI runner's OS; ``""`` if none."""
+    the CI runner's OS; ``""`` if none. ``TESTO_SITE`` adds ``site=`` to any of them."""
+    return with_site(_resolve(explicit, environ, results_root), environ)
+
+
+def _resolve(explicit: str | None, environ: Mapping[str, str], results_root: Path | None) -> str:
     if explicit and (env := canonical(parse(explicit))):
         return env
     if env := from_environ(environ):
@@ -102,6 +110,22 @@ def resolve(explicit: str | None, environ: Mapping[str, str], results_root: Path
     if results_root is not None and (env := from_allure(results_root)):
         return env
     return detected(environ)
+
+
+def with_site(env: str, environ: Mapping[str, str]) -> str:
+    """``env`` plus ``site=<TESTO_SITE>`` when that is set and ``env`` names no site.
+
+    A lab spread over several sites sets ``TESTO_SITE`` once per site (a runner
+    variable, or ``settings:`` in qasight.yaml), so every run says where it ran and
+    every view can split or filter by it (``--where site=tlv``).
+    """
+    site = _clean_value(environ.get(SITE_VAR) or "")
+    if not site:
+        return env
+    parsed = parse(env)
+    if "site" in parsed:
+        return env
+    return canonical({**parsed, "site": site})
 
 
 def detected(environ: Mapping[str, str]) -> str:

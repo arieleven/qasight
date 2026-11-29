@@ -59,6 +59,7 @@ _TEMP_DIR = pytest.StashKey[Path]()
 _SUMMARY = pytest.StashKey[str]()
 _QUARANTINE_SUMMARY = pytest.StashKey[str]()
 _RESOURCE_REQUEST = pytest.StashKey["dict[str, Any] | None"]()
+_WORKER_HELD = pytest.StashKey[Any]()
 _SPEC_ENV = "TESTO_RESOURCE_SPEC"
 _SHARD_ENV = "TESTO_SHARD"
 _SHARD = pytest.StashKey["tuple[int, int] | None"]()
@@ -531,7 +532,9 @@ def _testo_worker_key(request: pytest.FixtureRequest) -> Iterator[Any]:
     if wanted is None or wanted.get("per") != "worker" or _is_xdist_controller(config):
         yield None
         return
-    yield from _held(config, wanted)
+    for held in _held(config, wanted):
+        config.stash[_WORKER_HELD] = held
+        yield held
 
 
 @pytest.fixture(autouse=True)
@@ -540,9 +543,20 @@ def _testo_test_key(request: pytest.FixtureRequest) -> Iterator[Any]:
     config = request.config
     wanted = config.stash.get(_RESOURCE_REQUEST, None)
     if wanted is None or wanted.get("per") != "test":
+        worker_key = config.stash[_WORKER_HELD] if _WORKER_HELD in config.stash else None
+        if worker_key is not None:
+            _record_key(request, worker_key)
         yield None
         return
-    yield from _held(config, wanted)
+    for held in _held(config, wanted):
+        _record_key(request, held)
+        yield held
+
+
+def _record_key(request: pytest.FixtureRequest, held: Any) -> None:
+    """Note the key in the test's JUnit properties (``env.<pool>=<item>``), so its result
+    says which machine it ran on (qasight/services/dimensions.py)."""
+    request.node.user_properties.append((f"env.{held.lease.pool}", held.id))
 
 
 @pytest.fixture

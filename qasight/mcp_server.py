@@ -59,6 +59,9 @@ READ_TOOLS = (
     "get_failure_group",
     "search_log",
     "log_range",
+    "hardware_health",
+    "test_matrix",
+    "perf_regressions",
 )
 WRITE_TOOLS = ("mark_failure_cause",)
 
@@ -104,6 +107,16 @@ def _run_summary(run: CompletedRunView) -> dict[str, Any]:
         "broken": run.broken,
         "skipped": run.skipped,
     }
+
+
+def _where(raw: str | None) -> dict[str, tuple[str, ...]]:
+    """A tool's ``where`` argument ("hardware=gen4;node=node-07") as a filter."""
+    from qasight.services.dimensions import InvalidWhere, parse_where_query
+
+    try:
+        return parse_where_query(raw)
+    except InvalidWhere as exc:
+        raise ToolInputError(f"where: {exc}") from exc
 
 
 class HistoryTools:
@@ -214,16 +227,174 @@ class HistoryTools:
         never_run = sorted(set(self._quarantine) - recorded)
         return {"cycles": cycles[:MAX_RUNS], "configured_never_run": never_run[:MAX_RUNS]}
 
-    def list_runs(self, cycle: str | None = None, limit: int = 20) -> dict[str, Any]:
-        """Recent runs, newest first, optionally of one cycle (limit 1-100)."""
+    def list_runs(
+        self, cycle: str | None = None, limit: int = 20, where: str | None = None
+    ) -> dict[str, Any]:
+        """Recent runs, newest first, optionally of one cycle (limit 1-100).
+
+        `where` keeps runs that ran on matching hardware, or have a test that did:
+        "hardware=gen4;node=node-07" (commas for any of several values, * globs).
+        """
         from qasight.history.read_model import list_recent_runs
+        from qasight.services.dimensions import run_matches
 
         limit = _clamp(limit, 1, MAX_RUNS)
         name = (cycle or "").strip()
-        runs = list_recent_runs(limit=500 if name else limit)
+        filters = _where(where)
+        runs = list_recent_runs(limit=500 if (name or filters) else limit)
         if name:
             runs = [r for r in runs if r.cycle == name]
-        return {"cycle": name or None, "runs": [_run_summary(r) for r in runs[:limit]]}
+        if filters:
+            runs = [r for r in runs if run_matches(r, filters)]
+        return {
+            "cycle": name or None,
+            "where": where or None,
+            "runs": [_run_summary(r) for r in runs[:limit]],
+        }
+
+    def hardware_health(
+        self,
+        by: str | None = None,
+        cycle: str | None = None,
+        window: int = 50,
+        where: str | None = None,
+    ) -> dict[str, Any]:
+        """Pass rate, failures and flaky tests per value of `by` (hardware, node, site, protocol...).
+
+        Values that fail shared tests far more than the others are marked suspect, and
+        tests that fail only on one value are listed apart (hardware-specific, not flaky).
+        `by` defaults to hardware, else the first machine-like key; `cycle` to every cycle.
+        """
+        from qasight.services.hardware_health import hardware_report
+
+        report = hardware_report(
+            key=by,
+            cycle=(cycle or "").strip() or None,
+            window=_clamp(window, 1, 500),
+            where=_where(where),
+        )
+        return {
+            "by": report.key,
+            "keys": list(report.keys),
+            "cycle": report.cycle,
+            "where": report.where or None,
+            "runs_analyzed": report.runs_analyzed,
+            "untagged_results": report.untagged,
+            "values": [
+                {
+                    "value": v.value,
+                    "pass_rate": v.pass_rate,
+                    "passed": v.passed,
+                    "failed": v.failed,
+                    "flaky": v.flaky,
+                    "runs": v.runs,
+                    "tests": v.tests,
+                    "suspect": v.suspect,
+                    "suspect_reason": v.suspect_reason,
+                    "failing_tests": list(v.failing_tests),
+                }
+                for v in report.values[:MAX_ITEMS]
+            ],
+            "fails_only_on_one": [
+                {
+                    "test": o.name,
+                    "cycle": o.cycle,
+                    "value": o.value,
+                    "failed_there": f"{o.failed_here}/{o.ran_here}",
+                    "passed_elsewhere": f"{o.passed_elsewhere}/{o.ran_elsewhere}",
+                    "message": _short(o.message),
+                }
+                for o in report.only_here[:MAX_ITEMS]
+            ],
+        }
+
+    def test_matrix(
+        self,
+        rows: str = "release",
+        cols: str = "hardware",
+        cycle: str | None = None,
+        expect: str | None = None,
+        where: str | None = None,
+    ) -> dict[str, Any]:
+        """Pass rate per `rows` x `cols` (release, branch, commit, cycle or any environment key).
+
+        Each cell is the latest run of each cycle in it: "passed", "failed" or "missing".
+        `expect` lists column values every row must have ("gen3,gen4,gen5").
+        """
+        from qasight.services.matrix import build_matrix
+
+        report = build_matrix(
+            rows=rows,
+            cols=cols,
+            cycle=(cycle or "").strip() or None,
+            where=_where(where),
+            expect=[expect] if expect else (),
+        )
+        return {
+            "rows_by": report.rows_by,
+            "cols_by": report.cols_by,
+            "rows": list(report.rows),
+            "cols": list(report.cols),
+            "missing": report.missing,
+            "failing": report.failing,
+            "keys": list(report.keys),
+            "cells": [
+                {
+                    "row": c.row,
+                    "col": c.col,
+                    "state": c.state,
+                    "pass_rate": c.pass_rate,
+                    "failed": c.failed,
+                    "run_ids": list(c.run_ids),
+                }
+                for c in report.cells
+            ],
+        }
+
+    def perf_regressions(
+        self,
+        cycle: str,
+        run_id: str | None = None,
+        threshold_pct: float = 10.0,
+        where: str | None = None,
+    ) -> dict[str, Any]:
+        """Performance numbers (metric.* test properties, fio jobs) that got worse or better.
+
+        Each number is compared with earlier releases on the same hardware and environment;
+        it counts when it moved more than `threshold_pct` and more than the usual spread.
+        """
+        from qasight.services.perf_metrics import perf_report
+
+        name = str(cycle or "").strip()
+        if not name:
+            raise ToolInputError("cycle is required (see list_cycles)")
+        report = perf_report(
+            cycle=name,
+            run_id=run_id or None,
+            threshold_pct=max(0.0, float(threshold_pct)),
+            where=_where(where),
+        )
+        moved = [i for i in report.items if i.verdict not in ("ok", "new")]
+        return {
+            "cycle": report.cycle,
+            "release": report.release,
+            "numbers": len(report.items),
+            "regressions": report.regressions,
+            "improvements": report.improvements,
+            "items": [
+                {
+                    "test": i.name,
+                    "metric": i.metric,
+                    "unit": i.unit,
+                    "environment": i.environment,
+                    "value": i.value,
+                    "baseline": i.baseline,
+                    "change_pct": i.change_pct,
+                    "verdict": i.verdict,
+                }
+                for i in moved[:MAX_ITEMS]
+            ],
+        }
 
     def get_run(self, run_id: str) -> dict[str, Any]:
         """One run: outcome, counts, stages, and its failing tests (new breakages first) with rerun commands."""
@@ -251,11 +422,12 @@ class HistoryTools:
         run = self._latest(cycle)
         return {"run": _run_summary(run), **self._failures(run)}
 
-    def flaky_tests(self, cycle: str, window: int = 20) -> dict[str, Any]:
+    def flaky_tests(self, cycle: str, window: int = 20, where: str | None = None) -> dict[str, Any]:
         """Flaky tests in the cycle's last `window` runs (2-100), each with why; broken tests listed apart.
 
         Flaky: passed on a retry, passed and failed on one commit, or flipped twice on one branch.
         Broken: failed each of its last 3 runs (a real failure, not flakiness).
+        `where` keeps results from matching hardware only: "hardware=gen4;node=node-07".
         """
         from qasight.engine.quarantine import matching_rule
         from qasight.services.flaky_service import find_flaky_tests
@@ -263,7 +435,9 @@ class HistoryTools:
         name = str(cycle or "").strip()
         if not name:
             raise ToolInputError("cycle is required (see list_cycles)")
-        report = find_flaky_tests(cycle=name, window=_clamp(window, 2, MAX_WINDOW))
+        report = find_flaky_tests(
+            cycle=name, window=_clamp(window, 2, MAX_WINDOW), where=_where(where)
+        )
         rules = self._quarantine.get(name, ())
         flaky = [
             {
@@ -588,7 +762,9 @@ def build_server(tools: HistoryTools, *, allow_writes: bool = False) -> Any:
             "rerun commands, flaky tests, one test's history, run comparisons and project "
             "health. Start with list_cycles or failing_tests; get_failure gives one "
             "failure's brief (raw=true for everything), get_failure_group the tests that "
-            "failed the same way, search_log and log_range the logs."
+            "failed the same way, search_log and log_range the logs. hardware_health, "
+            "test_matrix and perf_regressions split results by hardware, node, site or "
+            "protocol and find slower numbers."
             + (
                 " mark_failure_cause records why a failure happens."
                 if allow_writes

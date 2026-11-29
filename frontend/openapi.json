@@ -1034,6 +1034,46 @@
         "title": "CountedTest",
         "type": "object"
       },
+      "CurvePointItem": {
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "pass_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass Rate"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "value",
+          "passed",
+          "failed",
+          "pass_rate"
+        ],
+        "title": "CurvePointItem",
+        "type": "object"
+      },
       "CycleDetailResponse": {
         "properties": {
           "description": {
@@ -3653,6 +3693,195 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HardwareResponse": {
+        "properties": {
+          "curve": {
+            "items": {
+              "$ref": "#/components/schemas/CurvePointItem"
+            },
+            "title": "Curve",
+            "type": "array"
+          },
+          "cycle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cycle"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "only_here": {
+            "items": {
+              "$ref": "#/components/schemas/OnlyHereItem"
+            },
+            "title": "Only Here",
+            "type": "array"
+          },
+          "results_analyzed": {
+            "title": "Results Analyzed",
+            "type": "integer"
+          },
+          "runs_analyzed": {
+            "title": "Runs Analyzed",
+            "type": "integer"
+          },
+          "untagged": {
+            "title": "Untagged",
+            "type": "integer"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/HardwareValueItem"
+            },
+            "title": "Values",
+            "type": "array"
+          },
+          "where": {
+            "title": "Where",
+            "type": "string"
+          },
+          "window": {
+            "title": "Window",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "keys",
+          "cycle",
+          "where",
+          "window",
+          "runs_analyzed",
+          "results_analyzed",
+          "untagged",
+          "values",
+          "only_here",
+          "curve"
+        ],
+        "title": "HardwareResponse",
+        "type": "object"
+      },
+      "HardwareValueItem": {
+        "properties": {
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "failing_tests": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Failing Tests",
+            "type": "array"
+          },
+          "flaky": {
+            "title": "Flaky",
+            "type": "integer"
+          },
+          "last_seen": {
+            "title": "Last Seen",
+            "type": "number"
+          },
+          "others_fail_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Others Fail Pct"
+          },
+          "pass_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass Rate"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "results": {
+            "title": "Results",
+            "type": "integer"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "shared_fail_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared Fail Pct"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "suspect": {
+            "title": "Suspect",
+            "type": "boolean"
+          },
+          "suspect_reason": {
+            "title": "Suspect Reason",
+            "type": "string"
+          },
+          "tests": {
+            "title": "Tests",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "results",
+          "passed",
+          "failed",
+          "skipped",
+          "runs",
+          "tests",
+          "flaky",
+          "last_seen",
+          "pass_rate",
+          "failing_tests",
+          "suspect",
+          "suspect_reason",
+          "shared_fail_pct",
+          "others_fail_pct"
+        ],
+        "title": "HardwareValueItem",
+        "type": "object"
+      },
       "HealthFindingItem": {
         "properties": {
           "cycle": {
@@ -4586,6 +4815,161 @@
         "title": "ManagerReportResponse",
         "type": "object"
       },
+      "MatrixCellItem": {
+        "properties": {
+          "col": {
+            "title": "Col",
+            "type": "string"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "latest_at": {
+            "title": "Latest At",
+            "type": "number"
+          },
+          "pass_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass Rate"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "row": {
+            "title": "Row",
+            "type": "string"
+          },
+          "run_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Run Ids",
+            "type": "array"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "col",
+          "state",
+          "passed",
+          "failed",
+          "skipped",
+          "runs",
+          "run_ids",
+          "latest_at",
+          "pass_rate"
+        ],
+        "title": "MatrixCellItem",
+        "type": "object"
+      },
+      "MatrixResponse": {
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixCellItem"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "cols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cols",
+            "type": "array"
+          },
+          "cols_by": {
+            "title": "Cols By",
+            "type": "string"
+          },
+          "cycle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cycle"
+          },
+          "failing": {
+            "title": "Failing",
+            "type": "integer"
+          },
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "rows_by": {
+            "title": "Rows By",
+            "type": "string"
+          },
+          "runs_analyzed": {
+            "title": "Runs Analyzed",
+            "type": "integer"
+          },
+          "where": {
+            "title": "Where",
+            "type": "string"
+          },
+          "window": {
+            "title": "Window",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rows_by",
+          "cols_by",
+          "rows",
+          "cols",
+          "cells",
+          "cycle",
+          "where",
+          "window",
+          "runs_analyzed",
+          "keys",
+          "missing",
+          "failing"
+        ],
+        "title": "MatrixResponse",
+        "type": "object"
+      },
       "NamedCycleTest": {
         "properties": {
           "cycle": {
@@ -4607,6 +4991,59 @@
           "detail"
         ],
         "title": "NamedCycleTest",
+        "type": "object"
+      },
+      "OnlyHereItem": {
+        "properties": {
+          "cycle": {
+            "title": "Cycle",
+            "type": "string"
+          },
+          "failed_here": {
+            "title": "Failed Here",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "passed_elsewhere": {
+            "title": "Passed Elsewhere",
+            "type": "integer"
+          },
+          "ran_elsewhere": {
+            "title": "Ran Elsewhere",
+            "type": "integer"
+          },
+          "ran_here": {
+            "title": "Ran Here",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cycle",
+          "key",
+          "name",
+          "value",
+          "failed_here",
+          "ran_here",
+          "passed_elsewhere",
+          "ran_elsewhere",
+          "message"
+        ],
+        "title": "OnlyHereItem",
         "type": "object"
       },
       "OwnerRow": {
@@ -4861,6 +5298,281 @@
           "days"
         ],
         "title": "PatternsResponse",
+        "type": "object"
+      },
+      "PerfItemModel": {
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "better": {
+            "title": "Better",
+            "type": "string"
+          },
+          "change_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Pct"
+          },
+          "cycle": {
+            "title": "Cycle",
+            "type": "string"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "noise_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Noise Pct"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/PerfPointItem"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cycle",
+          "key",
+          "name",
+          "metric",
+          "unit",
+          "better",
+          "environment",
+          "value",
+          "baseline",
+          "change_pct",
+          "noise_pct",
+          "verdict",
+          "run_id",
+          "points"
+        ],
+        "title": "PerfItemModel",
+        "type": "object"
+      },
+      "PerfPointItem": {
+        "properties": {
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "number"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "run_id",
+          "created_at",
+          "value",
+          "release",
+          "commit"
+        ],
+        "title": "PerfPointItem",
+        "type": "object"
+      },
+      "PerfResponse": {
+        "properties": {
+          "cycle": {
+            "title": "Cycle",
+            "type": "string"
+          },
+          "improvements": {
+            "title": "Improvements",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PerfItemModel"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "regressions": {
+            "title": "Regressions",
+            "type": "integer"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "runs_analyzed": {
+            "title": "Runs Analyzed",
+            "type": "integer"
+          },
+          "threshold_pct": {
+            "title": "Threshold Pct",
+            "type": "number"
+          },
+          "where": {
+            "title": "Where",
+            "type": "string"
+          },
+          "window": {
+            "title": "Window",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cycle",
+          "run_id",
+          "release",
+          "where",
+          "window",
+          "threshold_pct",
+          "runs_analyzed",
+          "regressions",
+          "improvements",
+          "items"
+        ],
+        "title": "PerfResponse",
+        "type": "object"
+      },
+      "PerfSeriesResponse": {
+        "properties": {
+          "better": {
+            "title": "Better",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "cycle": {
+            "title": "Cycle",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesLineItem"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cycle",
+          "key",
+          "name",
+          "metric",
+          "unit",
+          "better",
+          "by",
+          "lines"
+        ],
+        "title": "PerfSeriesResponse",
         "type": "object"
       },
       "ProjectHealthResponse": {
@@ -8417,6 +9129,27 @@
         "title": "ScorecardVersionItem",
         "type": "object"
       },
+      "SeriesLineItem": {
+        "properties": {
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/PerfPointItem"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "points"
+        ],
+        "title": "SeriesLineItem",
+        "type": "object"
+      },
       "SignalCause": {
         "properties": {
           "cause": {
@@ -9863,6 +10596,109 @@
         ]
       }
     },
+    "/api/v1/analytics/hardware": {
+      "get": {
+        "description": "Pass rate, failures, flaky tests and suspect values per hardware, node, site or other key.",
+        "operationId": "get_hardware_api_v1_analytics_hardware_get",
+        "parameters": [
+          {
+            "description": "Dimension key (default: hardware).",
+            "in": "query",
+            "name": "by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 60,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Dimension key (default: hardware).",
+              "title": "By"
+            }
+          },
+          {
+            "description": "One cycle (default: all).",
+            "in": "query",
+            "name": "cycle",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One cycle (default: all).",
+              "title": "Cycle"
+            }
+          },
+          {
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Window",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only results that ran here: 'hardware=gen4;node=node-07' (commas for any of several values, * globs).",
+            "in": "query",
+            "name": "where",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only results that ran here: 'hardware=gen4;node=node-07' (commas for any of several values, * globs).",
+              "title": "Where"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HardwareResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Hardware",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
     "/api/v1/analytics/issues": {
       "get": {
         "description": "The issues a cycle's tests point at (issue links and ``issue`` labels), red ones first.\n\nAn issue is failing when one of its tests failed in its latest run. Read-only: the\nissue tracker is never called. See ``qasight/services/test_issues.py``.",
@@ -9968,6 +10804,339 @@
           }
         },
         "summary": "Get Cycle Labels",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
+    "/api/v1/analytics/matrix": {
+      "get": {
+        "description": "Pass rate per rows x cols (release, branch, commit, cycle or any key), missing cells included.",
+        "operationId": "get_matrix_api_v1_analytics_matrix_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "rows",
+            "required": false,
+            "schema": {
+              "default": "release",
+              "maxLength": 60,
+              "title": "Rows",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cols",
+            "required": false,
+            "schema": {
+              "default": "hardware",
+              "maxLength": 60,
+              "title": "Cols",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cycle",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cycle"
+            }
+          },
+          {
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Window",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Column values every row must have: 'gen3,gen4,gen5'.",
+            "in": "query",
+            "name": "expect",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Column values every row must have: 'gen3,gen4,gen5'.",
+              "title": "Expect"
+            }
+          },
+          {
+            "description": "Only results that ran here: 'hardware=gen4;node=node-07' (commas for any of several values, * globs).",
+            "in": "query",
+            "name": "where",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only results that ran here: 'hardware=gen4;node=node-07' (commas for any of several values, * globs).",
+              "title": "Where"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatrixResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Matrix",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
+    "/api/v1/analytics/perf": {
+      "get": {
+        "description": "Each performance number of a run (or release) against earlier releases on the same hardware.",
+        "operationId": "get_perf_api_v1_analytics_perf_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cycle",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "title": "Cycle",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Window",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "threshold",
+            "required": false,
+            "schema": {
+              "default": 10.0,
+              "maximum": 1000.0,
+              "minimum": 0.0,
+              "title": "Threshold",
+              "type": "number"
+            }
+          },
+          {
+            "description": "Only results that ran here: 'hardware=gen4;node=node-07' (commas for any of several values, * globs).",
+            "in": "query",
+            "name": "where",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only results that ran here: 'hardware=gen4;node=node-07' (commas for any of several values, * globs).",
+              "title": "Where"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerfResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Perf",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
+    "/api/v1/analytics/perf/series": {
+      "get": {
+        "description": "One test's metric over time, one line per value of ``by``: the curve per hardware.",
+        "operationId": "get_perf_series_api_v1_analytics_perf_series_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cycle",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "title": "Cycle",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "maxLength": 500,
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "metric",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "title": "Metric",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "by",
+            "required": false,
+            "schema": {
+              "default": "hardware",
+              "maxLength": 60,
+              "title": "By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Window",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only results that ran here: 'hardware=gen4;node=node-07' (commas for any of several values, * globs).",
+            "in": "query",
+            "name": "where",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only results that ran here: 'hardware=gen4;node=node-07' (commas for any of several values, * globs).",
+              "title": "Where"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerfSeriesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Perf Series",
         "tags": [
           "analytics"
         ]
@@ -12103,7 +13272,7 @@
     },
     "/api/v1/runs": {
       "get": {
-        "description": "Recent runs, newest first; ``cycle`` keeps only that cycle's.",
+        "description": "Recent runs, newest first; ``cycle`` keeps only that cycle's, ``where`` only matching hardware.",
         "operationId": "list_runs_api_v1_runs_get",
         "parameters": [
           {
@@ -12132,6 +13301,25 @@
                 }
               ],
               "title": "Cycle"
+            }
+          },
+          {
+            "description": "Only runs that ran here (or have a test that did): 'hardware=gen4;node=node-07', commas for any of several values, * globs.",
+            "in": "query",
+            "name": "where",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only runs that ran here (or have a test that did): 'hardware=gen4;node=node-07', commas for any of several values, * globs.",
+              "title": "Where"
             }
           }
         ],

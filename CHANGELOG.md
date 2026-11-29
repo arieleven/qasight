@@ -8,6 +8,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+- Hardware views: every result knows the hardware, node and site it ran on (run `--env`, the leased lab machine, or a test's own `node` / `hardware` / `env.<key>` property), and `qasight hardware`, `qasight matrix` and `qasight perf` answer "is a machine making tests fail?", "did this build run on every hardware?" and "did this release get slower?". The web UI has a Hardware page with the same three views
+- `--where KEY=VALUE` on `qasight flaky` and the new commands, the run list API and MCP: search results by hardware, node, site or any key (commas mean "or", `*` globs)
+- `qasight ingest` reads fio JSON reports (`fio --output-format=json`): one result per job with bandwidth, IOPS and latency
+- `TESTO_SITE` adds `site=<it>` to every run, for labs on several sites reporting to one server
+
+### Changed
+- Flaky detection compares a test's outcomes only on the same node or hardware: a test that always fails on one machine and passes on another is listed as hardware-specific, not flaky
+
 ## [1.8.0] - 2026-11-29
 
 ### Upgrading

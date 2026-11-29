@@ -26,6 +26,7 @@ from qasight_api.routes.auth import router as auth_router
 from qasight_api.routes.badge import router as badge_router
 from qasight_api.routes.cycles import router as cycles_router
 from qasight_api.routes.dashboard import router as dashboard_router
+from qasight_api.routes.hardware import router as hardware_router
 from qasight_api.routes.health import router as health_router
 from qasight_api.routes.history import router as history_router
 from qasight_api.routes.ingest import router as ingest_router
@@ -254,6 +255,7 @@ def create_app() -> FastAPI:
     app.include_router(history_router)
     app.include_router(analytics_router)
     app.include_router(dashboard_router)
+    app.include_router(hardware_router)
     app.include_router(health_router)
     app.include_router(ingest_router)
     app.include_router(jira_router)

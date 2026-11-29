@@ -40,7 +40,8 @@ export const NAV_GROUPS: NavGroup[] = [
     title: "Tests",
     links: [
       { to: "/runs", label: "Runs", icon: Icons.RunsIcon, also: ["/compare"] },
-      { to: "/cycles", label: "Cycles", icon: Icons.CyclesIcon, also: ["/quick-run"] }
+      { to: "/cycles", label: "Cycles", icon: Icons.CyclesIcon, also: ["/quick-run"] },
+      { to: "/hardware", label: "Hardware", icon: Icons.ChipIcon, also: ["/hardware/matrix", "/hardware/perf"] }
     ]
   },
   {

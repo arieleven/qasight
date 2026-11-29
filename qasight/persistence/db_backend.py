@@ -185,6 +185,9 @@ class DbBackend:
                             "waived_returncode": s.waived_returncode,
                             "crash_kind": s.crash_kind,
                             "crash_detail": redact_text(s.crash_detail) if s.crash_detail else None,
+                            "resource": {"pool": s.resource[0], "item": s.resource[1]}
+                            if s.resource
+                            else None,
                             **{
                                 k: v
                                 for k, v in stage_health_by_name.get(s.stage_name, {}).items()

@@ -53,7 +53,7 @@ describe("AppShell mobile menu", () => {
       .getAllByRole("link")
       .map((link) => link.textContent);
     // Ask waits until AI is set up; AI and Resources are tabs of Settings.
-    expect(labels).toEqual(["Overview", "Runs", "Cycles", "Releases", "Report", "Settings"]);
+    expect(labels).toEqual(["Overview", "Runs", "Cycles", "Hardware", "Releases", "Report", "Settings"]);
     expect(within(panel).getAllByText(/^(Tests|Releases|Share|Settings)$/, { selector: "p" }).map((p) => p.textContent)).toEqual([
       "Tests",
       "Releases",

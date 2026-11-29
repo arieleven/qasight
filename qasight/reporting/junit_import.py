@@ -25,6 +25,7 @@ their name, and read by their own importer, which keeps what JUnit loses:
     Robot Framework ``output.xml`` -> :mod:`~qasight.reporting.robot_import`
     RSpec JSON (``examples``)      -> :mod:`~qasight.reporting.rspec_import`
     k6 summary JSON                -> :mod:`~qasight.reporting.k6_import`
+    fio JSON (``--output-format=json``) -> :mod:`~qasight.reporting.fio_import`
     ``xcresulttool`` JSON          -> :mod:`~qasight.reporting.xcresult_import`
     Allure ``*-result.json``       -> :mod:`~qasight.reporting.allure_passthrough`
 
@@ -435,6 +436,7 @@ def _results_for_any(
         flaky = sum(1 for r in results if (r.get("statusDetails") or {}).get("flaky"))
         return _FileResults(results, flaky=flaky)
     from qasight.reporting.ctrf_import import ctrf_results_for_report, is_ctrf_report
+    from qasight.reporting.fio_import import fio_results_for_report, is_fio_report
     from qasight.reporting.k6_import import is_k6_summary, k6_results_for_summary
     from qasight.reporting.rspec_import import is_rspec_report, rspec_results_for_report
     from qasight.reporting.xcresult_import import (
@@ -449,6 +451,9 @@ def _results_for_any(
     if is_rspec_report(data):
         with _report_shape("RSpec"):
             return _FileResults(rspec_results_for_report(data, tool=tool, fallback_ms=fallback_ms))
+    if is_fio_report(data):
+        with _report_shape("fio"):
+            return _FileResults(fio_results_for_report(data, tool=tool, fallback_ms=fallback_ms))
     if is_k6_summary(data):
         with _report_shape("k6"):
             return _FileResults(k6_results_for_summary(data, tool=tool, fallback_ms=fallback_ms))
@@ -469,7 +474,7 @@ def _results_for_any(
         with _report_shape("go test -json"):
             return _go(gotest_results_for_text(text, tool=tool, fallback_ms=fallback_ms))
     raise ValueError(
-        "not a known JSON report (Playwright, Jest/Vitest, CTRF, RSpec, k6, xcresulttool,"
+        "not a known JSON report (Playwright, Jest/Vitest, CTRF, RSpec, k6, fio, xcresulttool,"
         " go test -json or an Allure result)"
     )
 

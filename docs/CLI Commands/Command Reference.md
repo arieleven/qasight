@@ -228,6 +228,7 @@ Files it reads, with the command that writes each one (no extra package needed e
 | XCTest, Swift Testing (Xcode 16+) | `xcrun xcresulttool get test-results tests --path Tests.xcresult > xcresult.json` after `xcodebuild test -resultBundlePath Tests.xcresult` | `xcresulttool` JSON: failure messages, retries flagged flaky |
 | Android instrumentation (Espresso, UI Automator, Compose) | built in: `./gradlew connectedAndroidTest` writes `app/build/outputs/androidTest-results/connected/**/*.xml` | JUnit XML, labelled `android` with the device it ran on |
 | k6 | `k6 run --summary-export=k6-summary.json script.js` (or `JSON.stringify(data)` from `handleSummary`) | k6 summary: each check and each threshold is one result |
+| fio | `fio --output-format=json --output=fio.json job.fio` | fio JSON: one result per job, with bandwidth, IOPS and latency as numbers for [`qasight perf`](#qasight-perf) |
 | Robot Framework | `robot` (writes `output.xml`) | Robot `output.xml`: tags, failure messages |
 | GoogleTest, Catch2 | `--gtest_output=xml:gtest.xml`, `-r junit` | JUnit XML |
 | Anything with an Allure adapter | its `allure-results/` folder | Allure results, with their attachments |
@@ -427,15 +428,93 @@ qasight flaky --cycle nightly --new --json     # only tests the latest run made 
 |------|---------|---------|
 | `--cycle` | picked (see above) | Cycle whose run history to read |
 | `--window` | `20` | How many of the cycle's most recent runs to look at (min 2) |
+| `--where` | none | Only results that ran here, `KEY=VALUE` (repeatable; commas mean "or", `*` globs): `--where hardware=gen4 --where node=node-0*`. See [`qasight hardware`](#qasight-hardware) for the keys |
 | `--new` | off | Only tests the cycle's latest run made flaky: flaky in the window ending at that run, not in the window ending at the run before. Used for alerts and the action's `flaky-issues` |
 | `--json` | off | Print the report as JSON |
 | `--fail-on-flaky` | off | Exit `1` when any flaky test that isn't quarantined is found |
 | `--quarantine` | off | Quarantine every flaky test found (this machine's list, or the team server's with `TESTO_SERVER_URL`), the same as `qasight quarantine add` per test |
 | `--config` | discovery | `qasight.yaml` whose `quarantine:` rules mark tests; without a config found, nothing is marked. Exit `2` if the given file is missing or invalid |
 
-A test is flaky when, within the window, it passed on a retry inside one run, passed and failed on the same commit, or both passed and failed with its outcome changing at least twice on one branch (skipped runs are ignored; runs that recorded no branch count as one branch). The Why column (`"reasons"` in `--json`) says which, and a "Likely" line names a root-cause category when the failure messages or timings point one way (`"category"` and `"category_evidence"` in `--json`: `timeout`, `async_wait`, `network`, `concurrency`, `order_dependency`, `randomness`, `time`, `resource`, `environment`; failed runs 3x slower than passing ones count as `timeout`). The cycle page's Flaky tests card shows it too. One change is a regression or a fix, which `qasight summary` shows. A test that failed each of its last 3 runs is listed under "Broken, not flaky" (`"broken"` in `--json`) instead, and `--fail-on-flaky` ignores it; see [Better Flaky Signal - 2026-11-01](../Specs%20&%20ADRs/Better%20Flaky%20Signal%20-%202026-11-01.md). Exit `2` when fewer than two runs with per-test results exist. Reads run-history records (`run_id`s) and each run's artifact snapshot, the same data as `GET /api/v1/analytics/flaky?cycle=<name>` and the Flaky tests card on the cycle page. See [Open Source Features - 2026-10-19](../Specs%20&%20ADRs/Open%20Source%20Features%20-%202026-10-19.md).
+Each node, hardware or other machine a result ran on is kept apart: a test that always fails on `node-07` and always passes on `node-03` is not flaky (it is hardware-specific, which [`qasight hardware`](#qasight-hardware) lists). A test is flaky when, within the window, it passed on a retry inside one run, passed and failed on the same commit, or both passed and failed with its outcome changing at least twice on one branch (skipped runs are ignored; runs that recorded no branch count as one branch). The Why column (`"reasons"` in `--json`) says which, and a "Likely" line names a root-cause category when the failure messages or timings point one way (`"category"` and `"category_evidence"` in `--json`: `timeout`, `async_wait`, `network`, `concurrency`, `order_dependency`, `randomness`, `time`, `resource`, `environment`; failed runs 3x slower than passing ones count as `timeout`). The cycle page's Flaky tests card shows it too. One change is a regression or a fix, which `qasight summary` shows. A test that failed each of its last 3 runs is listed under "Broken, not flaky" (`"broken"` in `--json`) instead, and `--fail-on-flaky` ignores it; see [Better Flaky Signal - 2026-11-01](../Specs%20&%20ADRs/Better%20Flaky%20Signal%20-%202026-11-01.md). Exit `2` when fewer than two runs with per-test results exist. Reads run-history records (`run_id`s) and each run's artifact snapshot, the same data as `GET /api/v1/analytics/flaky?cycle=<name>` and the Flaky tests card on the cycle page. See [Open Source Features - 2026-10-19](../Specs%20&%20ADRs/Open%20Source%20Features%20-%202026-10-19.md).
 
 The table's Quarantined column (and `"quarantined"` in `--json`) shows which flaky tests match the cycle's [`quarantine:` rules](../Testing%20Workflows/QA%20Strategies.md#defining-work-in-qasightyaml) or the list kept in this machine's run history ([`qasight quarantine`](#qasight-quarantine)). For the others it prints a `qasight flaky --cycle <cycle> --quarantine` line (or `qasight quarantine add --cycle <cycle> "<name>"` per test), which needs no config file, and the `quarantine:` snippet for those who keep the list in `qasight.yaml`. A quarantined test's failures don't fail `qasight run`, `qasight ingest` or `pytest --qasight`; see [Flaky Test Quarantine - 2026-10-22](../Specs%20&%20ADRs/Flaky%20Test%20Quarantine%20-%202026-10-22.md) and [Quarantine From the UI - 2026-11-01](../Specs%20&%20ADRs/Quarantine%20From%20the%20UI%20-%202026-11-01.md).
+
+---
+
+## `qasight hardware`
+
+Is a machine making tests fail? Pass rate, failures, flaky tests and suspects per hardware, node, site or any other key the results carry.
+
+```bash
+qasight hardware                                  # per hardware (else the first machine-like key)
+qasight hardware --by node --where hardware=gen4  # per node, only gen4 results
+qasight hardware --by site --cycle nightly --json
+qasight hardware --by node --fail-on-suspect      # exit 1 when a node is suspect (CI gate)
+```
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `--by` | `hardware` | Key to split by. Without `hardware`, the first machine-like key (`cluster`, `node`, `machine`, `server`, `device`, `rack`, `gpu`, `nic`, `disk`, `drive`, `firmware`, `hw`), else the first key |
+| `--cycle` | every cycle | Only this cycle's runs |
+| `--window` | `50` | Recent runs per cycle to read |
+| `--where` | none | Only results that ran here, `KEY=VALUE` (repeatable; commas mean "or", `*` globs) |
+| `--json` | off | Print the report as JSON |
+| `--fail-on-suspect` | off | Exit `1` when any value is suspect |
+
+**Where the keys come from.** A result's keys are its run's environment (`--env hardware=gen4,site=tlv` on `qasight run` or `qasight ingest`, or `TESTO_ENV`), the lab machine its stage held with a [lease](#qasight-lease) (`<pool>=<item>`), and its own JUnit properties named `hardware`, `cluster`, `node`, `machine`, `server`, `device`, `rack`, `gpu`, `nic`, `disk`, `drive`, `firmware`, `hw` or `env.<anything>` (pytest: `record_property("node", "node-07")`; `pytest --qasight` adds `env.<pool>` for a leased machine by itself). A test's own key wins over its run's. `TESTO_SITE` adds `site=<it>` to every run that names no site.
+
+A value is **suspect** when it fails the tests it shares with the others far more often than they do (at least 5 shared results and 3 failures, at least twice the others' failure rate and at least 10 points above it); the reason line gives both rates and the tests that failed most. "Fails only on one" lists tests that failed at least twice on one value, with 80% of their failures there, and passed at least 90% of the time elsewhere: hardware-specific, not flaky. The curve is the pass rate per UTC day per value (8 values at most). Exit `2` when the filter is invalid or no result carries a key. The same report is `GET /api/v1/analytics/hardware`, the Hardware page's Health tab and the MCP tool `hardware_health`. See [Hardware Views - 2026-11-29](../Specs%20&%20ADRs/Hardware%20Views%20-%202026-11-29.md).
+
+---
+
+## `qasight matrix`
+
+Did this build pass on every hardware, protocol and site? Pass rate per release (rows) x hardware (columns), or any two keys, with the cells nobody ran.
+
+```bash
+qasight matrix                                         # release x hardware
+qasight matrix --expect gen3,gen4,gen5 --fail-on-missing  # exit 1 when the newest release skipped one
+qasight matrix --rows hardware --cols protocol --cycle storage-system --json
+```
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `--rows` | `release` | `release`, `branch`, `commit`, `cycle` or a key |
+| `--cols` | `hardware` | A key, or `release`, `branch`, `commit`, `cycle` |
+| `--cycle` | every cycle | Only this cycle's runs |
+| `--window` | `50` | Recent runs per cycle to read |
+| `--where` | none | Only results that ran here, as in `qasight hardware` |
+| `--expect` | none | Column values every row must have (repeatable or comma-separated); a row without one shows it as missing |
+| `--json` | off | Print the matrix as JSON |
+| `--fail-on-missing` | off | Exit `1` when the newest row has a missing cell |
+
+Each cell counts the latest run of each cycle in it, so a rerun replaces a red cell. Newest rows first, 20 rows and 30 columns at most. Exit `2` on an invalid filter or when no result carries both keys. Also `GET /api/v1/analytics/matrix`, the Hardware page's Matrix tab and the MCP tool `test_matrix`.
+
+---
+
+## `qasight perf`
+
+Did this release get slower? Throughput, IOPS and latency per test, against earlier releases on the same hardware.
+
+```bash
+qasight perf --cycle storage-perf
+qasight perf --cycle storage-perf --where hardware=gen5 --all
+qasight perf --cycle storage-perf --fail-on-regression --json   # CI gate
+```
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `--cycle` | picked (see above) | Cycle whose numbers to check |
+| `--run` | the cycle's latest | Run to judge; with a release, the release's latest number on each environment |
+| `--window` | `30` | Earlier runs to build baselines from |
+| `--threshold` | `10` | Percent worse than the baseline that counts |
+| `--where` | none | Only results that ran here, as in `qasight hardware` |
+| `--all` | off | List unchanged numbers too |
+| `--json` | off | Print the report as JSON |
+| `--fail-on-regression` | off | Exit `1` when any number got worse |
+| `--config` | discovery | `qasight.yaml` used to pick the cycle |
+
+A number is a test property named `metric.<name>` whose value starts with a number and may carry a unit (`record_property("metric.read_bw", "1830 MB/s")`; `1,830` reads as 1830). `qasight ingest` of a fio report written with `fio --output-format=json` makes one result per job with `metric.<read|write>_bw` (MB/s), `_iops`, `_lat_mean`, `_lat_p99` and `_lat_p99_9` (ms). Which way is better comes from the unit (time units and `%cpu`: lower), then the name (`bw`, `iops`, `throughput`: higher; `lat`, `p99`, `time`: lower), and a `metric.<name>.better` property (`higher` or `lower`) overrides both. Each number is compared per test, metric and environment with the median of the earlier releases' numbers on that environment; it counts as slower or faster when the change is over `--threshold` percent and over twice the usual run-to-run spread (median absolute deviation). Exit `2` when the cycle has no numbers. Also `GET /api/v1/analytics/perf` and `/analytics/perf/series` (one curve per hardware, node or site), the Hardware page's Performance tab and the MCP tool `perf_regressions`.
 
 ---
 
@@ -1326,6 +1405,7 @@ The v1.0 `uqo` command (including its `uqo run --config` headless format with `-
 | `TESTO_SMTP_HOST`, `TESTO_SMTP_PORT`, `TESTO_SMTP_SECURITY`, `TESTO_SMTP_USER`, `TESTO_SMTP_PASSWORD`, `TESTO_SMTP_FROM` | Mail server for `qasight notify --to email` (`TESTO_SMTP_SECURITY`: `starttls` default, `ssl` or `none`; port 587, or 465 with `ssl`) |
 | `TESTO_REPORT_EMAIL_TO` | Comma-separated recipients for `qasight notify --to email` without `--email-to` |
 | `TESTO_CHROMIUM` | A Chrome or Chromium for `qasight export pdf` / `png`, instead of Playwright's own download |
+| `TESTO_SITE` | Adds `site=<it>` to every run's environment that names no site (`qasight run`, `qasight ingest`, `qasight-upload`), for labs on several sites reporting to one server ([`qasight hardware`](#qasight-hardware)) |
 | `TESTO_AUTO_METADATA` | `0`: don't fill in a run's release from the CI tag or its environment from the CI runner's OS |
 | `TESTO_GITLAB_TOKEN` | GitLab token with `api` scope for [`qasight ci publish`](#qasight-ci-publish)'s merge request comment |
 | `TESTO_ISSUES` | `github`: after every recorded run, open an issue per newly flaky test and close fixed ones ([`qasight issues sync`](#qasight-issues-sync)) |

@@ -47,6 +47,18 @@ export const routes = [
         lazy: () => import("../features/compare/ComparePage").then((m) => ({ Component: m.ComparePage }))
       },
       {
+        path: "hardware",
+        lazy: () => import("../features/hardware/HardwarePage").then((m) => ({ Component: m.HardwarePage }))
+      },
+      {
+        path: "hardware/matrix",
+        lazy: () => import("../features/hardware/MatrixPage").then((m) => ({ Component: m.MatrixPage }))
+      },
+      {
+        path: "hardware/perf",
+        lazy: () => import("../features/hardware/PerfPage").then((m) => ({ Component: m.PerfPage }))
+      },
+      {
         path: "releases",
         lazy: () => import("../features/releases/ReleasesPage").then((m) => ({ Component: m.ReleasesPage }))
       },
