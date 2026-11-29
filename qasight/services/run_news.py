@@ -12,11 +12,14 @@ the UI doesn't.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from qasight.history.read_model import get_run, list_cycle_runs
 from qasight.history.views import CompletedRunView
+
+logger = logging.getLogger(__name__)
 
 # Tests listed per kind; the rest are counted.
 MAX_LISTED = 5
@@ -196,6 +199,7 @@ def _briefs(run: CompletedRunView, tests: Any) -> tuple[dict[str, str], ...]:
         try:
             brief = brief_for(run, t.key, cases[t.key], max_chars=BRIEF_CHARS)
         except Exception:  # noqa: BLE001 - never fail a run over its summary
+            logger.debug("no failure brief for %s", t.key, exc_info=True)
             continue
         out.append({"test": t.full_name or t.name, "group_id": gid, "brief": brief.render()})
     return tuple(out)

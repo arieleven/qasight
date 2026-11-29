@@ -2,7 +2,7 @@
 type: spec
 status: current
 created: 2026-11-12
-updated: 2026-11-12
+updated: 2026-11-29
 related: "External Audit Tools - 2026-11-11"
 ---
 
@@ -68,3 +68,7 @@ The external provider suite moved into the same workflow. It runs only by hand, 
 - `docker-publish.yml` and `artifactory-publish.yml` are not gated yet. They run on the same Release, so a red gate stops PyPI but not the images.
 
 See [CI-CD Pipeline Setup](../Processes%20&%20Guides/CI-CD%20Pipeline%20Setup.md) for every workflow and [Publishing to PyPI](../Processes%20&%20Guides/Publishing%20to%20PyPI.md) for the release steps.
+
+## Update 2026-11-29: Code quality must be 100
+
+The `release scorecard` job first scores this commit with the Code quality page's tools (Bandit, pip-audit, npm audit, zizmor, Ruff) and fails below 100. Before 1.8.0 that score had slipped to 94 (twelve low Bandit findings in new code and scripts) with nothing to stop it, because the broader MegaLinter scan only has to reach `min_score`. The same check found the `qasight-upload` binaries were built with Go 1.22, whose standard library has known vulnerabilities; `uploader/go.mod` now names a patched toolchain.

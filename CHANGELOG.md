@@ -65,6 +65,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - UI: one Settings entry with Project, AI and Resources tabs; the Overview's Test health score opens in place with what drives it, what to fix and each cycle's score
 
 ### Fixed
+- QASight's own Code quality score is back to 100 (twelve low Bandit findings in new code and the benchmark and end-to-end scripts), and the release gate now fails a release below 100
+- `qasight-upload` release binaries are built with Go 1.26.11 instead of Go 1.22, whose standard library has known vulnerabilities
 - The Closed Network Install guide and `install.sh` showed `qasight server init <folder>`; it is `--dir <folder>`
 - The team server reads the `TESTO_AI_*` settings from its environment (`.env`), as the closed network guide and the compose files already said; before, it ignored them and AI stayed off
 - `qasight init --ci gitlab|circleci`: two folders with the same runner no longer get the same job name, and the GitLab artifacts path includes the folder
