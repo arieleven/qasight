@@ -1,6 +1,7 @@
-"""A GitHub issue for each test that turns flaky, closed again once it is stable.
+"""An issue for each test that turns flaky, closed once it is stable, reopened if it flips again.
 
-Off unless ``TESTO_ISSUES=github``. After every recorded run
+Off unless ``TESTO_ISSUES=github`` (GitHub issues) or ``TESTO_ISSUES=jira`` (Jira, see
+:mod:`qasight.services.jira_issues`). After every recorded run
 (:class:`~qasight.services.cycle_run.CycleRunService`, so ``qasight run``,
 ``qasight ingest`` and the server's ingest and runs) :func:`sync_after_run` does
 one pass for the run's cycle:
@@ -9,10 +10,12 @@ one pass for the run's cycle:
    (``<!-- testo-flaky:<cycle>:<test key> -->``) whose test is no longer flaky
    and passed its last ``TESTO_ISSUES_CLOSE_AFTER`` runs gets a comment and is
    closed as completed. Issues without the marker are never touched.
-2. **Open.** Each test the run made flaky
+2. **Open or reopen.** Each test the run made flaky
    (:func:`~qasight.services.flaky_service.newly_flaky_tests`) gets one issue,
    unless an open issue already has its marker or its title (the GitHub Action's
-   older ``flaky-issues`` titles them the same way). At most
+   older ``flaky-issues`` titles them the same way). When a closed issue has its
+   marker (it was closed as stable and is flipping again), that issue is reopened
+   with a comment instead, so the history stays in one place. At most
    :data:`MAX_OPEN_PER_RUN` per pass; the rest are listed and wait for the next.
 
 ``qasight issues sync`` runs the same pass by hand, for every flaky test of the
@@ -76,6 +79,11 @@ class IssuesClient(Protocol):
 
     def close(self, number: int) -> None: ...
 
+    # Optional (GitHubClient and JiraClient have them): reopen a closed issue for a test
+    # that flips again instead of opening a second one.
+    # def list_closed_issues(self, *, labels: tuple[str, ...] = ()) -> list[dict[str, Any]]
+    # def reopen(self, number: int) -> None
+
 
 @dataclass(frozen=True)
 class IssuesConfig:
@@ -88,9 +96,18 @@ class IssuesConfig:
     ui_url: str | None = None
 
 
-def enabled(env: Mapping[str, str] | None = None) -> bool:
+TRACKERS = ("github", "jira")
+
+
+def tracker(env: Mapping[str, str] | None = None) -> str:
+    """``"github"``, ``"jira"`` or ``""`` (off), from ``TESTO_ISSUES``."""
     env = os.environ if env is None else env
-    return (env.get(ENABLE_ENV) or "").strip().lower() == "github"
+    value = (env.get(ENABLE_ENV) or "").strip().lower()
+    return value if value in TRACKERS else ""
+
+
+def enabled(env: Mapping[str, str] | None = None) -> bool:
+    return bool(tracker(env))
 
 
 def config_from_env(env: Mapping[str, str] | None = None) -> IssuesConfig:
@@ -197,6 +214,14 @@ def issue_body(
     return "\n".join(lines)
 
 
+def reopen_comment(test: FlakyTest) -> str:
+    why = "; ".join(test.reasons) or "it is flipping again"
+    return (
+        f"This test is flaky again ({why}), so QASight is reopening this issue. "
+        "It closes it again once the test is stable."
+    )
+
+
 def close_comment(*, close_after: int) -> str:
     return (
         f"This test is no longer flaky and passed its last {close_after} runs, "
@@ -208,7 +233,7 @@ def close_comment(*, close_after: int) -> str:
 # --- the pass -----------------------------------------------------------------------------------
 
 
-IssueActionKind = Literal["open", "close", "exists", "deferred"]
+IssueActionKind = Literal["open", "reopen", "close", "exists", "deferred"]
 
 
 @dataclass(frozen=True)
@@ -320,6 +345,16 @@ def sync_cycle(
         found = parse_marker(issue.get("body"))
         if found is not None and found[0] == cycle:
             by_marker.setdefault(found[1], issue)
+    closed_by_marker: dict[str, dict[str, Any]] = {}
+    list_closed = getattr(client, "list_closed_issues", None)
+    if candidates and callable(list_closed) and callable(getattr(client, "reopen", None)):
+        try:
+            for issue in list_closed(labels=config.labels):
+                found = parse_marker(issue.get("body"))
+                if found is not None and found[0] == cycle:
+                    closed_by_marker.setdefault(found[1], issue)
+        except GitHubError as exc:
+            result.warnings.append(f"could not list closed issues: {exc}")
 
     try:
         _close_pass(result, client, config, by_marker, flaky_now, recent, dry_run)
@@ -333,6 +368,7 @@ def sync_cycle(
             recent,
             checkout,
             dry_run,
+            closed_by_marker,
         )
     except GitHubError as exc:
         result.warnings.append(str(exc))
@@ -378,9 +414,11 @@ def _open_pass(
     recent: dict[str, _Seen],
     checkout: Path | None,
     dry_run: bool,
+    closed_by_marker: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     cycle = result.cycle
     opened = 0
+    closed_by_marker = closed_by_marker or {}
     for test in candidates:
         seen = recent.get(test.key)
         key = seen.key if seen else test.key
@@ -397,6 +435,16 @@ def _open_pass(
             result.actions.append(
                 IssueAction("deferred", title, note=f"limit {MAX_OPEN_PER_RUN} per run")
             )
+            continue
+        closed_one = closed_by_marker.get(key) or closed_by_marker.get(test.key)
+        if closed_one is not None:
+            number = int(closed_one.get("number") or 0)
+            opened += 1
+            if not dry_run:
+                client.comment(number, reopen_comment(test))
+                client.reopen(number)  # type: ignore[attr-defined]
+            by_marker[key] = closed_one
+            result.actions.append(IssueAction("reopen", title, number, closed_one.get("html_url")))
             continue
         owners = owners_for(checkout, test.full_name, test.group)
         body = issue_body(
@@ -435,12 +483,21 @@ def sync_after_run(
     env: Mapping[str, str] | None = None,
     client: IssuesClient | None = None,
 ) -> SyncResult | None:
-    """The run hook: does nothing unless ``TESTO_ISSUES=github``; never raises."""
+    """The run hook: does nothing unless ``TESTO_ISSUES`` is ``github`` or ``jira``; never raises."""
     if not enabled(env) or not cycle or not run_id:
         return None
     try:
         config = config_from_env(env)
         checkout, repository = resolve_repository(cycle, config)
+        if client is None and tracker(env) == "jira":
+            from qasight.services.jira_issues import JiraClient, JiraSettingsError
+
+            try:
+                client = JiraClient.from_env(env)
+            except JiraSettingsError as exc:
+                _warn(f"{exc}; skipped.")
+                return None
+            repository = client.repository
         if client is None:
             if not config.token:
                 _warn(f"{ENABLE_ENV}=github needs {' or '.join(TOKEN_ENVS)}; skipped.")
@@ -470,6 +527,7 @@ def describe(result: SyncResult) -> list[str]:
     """One line per thing the pass did (or would do, in a dry run), then the warnings."""
     verbs = {
         "open": "would open" if result.dry_run else "opened",
+        "reopen": "would reopen" if result.dry_run else "reopened",
         "close": "would close" if result.dry_run else "closed",
         "exists": "already open",
         "deferred": "left for the next run",

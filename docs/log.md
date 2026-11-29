@@ -2,7 +2,7 @@
 type: log
 status: current
 created: 2026-10-07
-updated: 2026-11-16
+updated: 2026-11-28
 ---
 
 # Vault log
@@ -284,3 +284,23 @@ New note [CLI-Only Bug Hunt - 2026-11-15](Specs%20&%20ADRs/CLI-Only%20Bug%20Hunt
 ## 2026-11-15: added Contributors Cleanup
 
 New ADR [Contributors Cleanup - 2026-11-15](Specs%20&%20ADRs/Contributors%20Cleanup%20-%202026-11-15.md): why `main` was rewritten to take Claude, Cursor and Dependabot off the Contributors list, and the CI check that keeps them off. Linked from the Specs README and the docs site menu.
+
+## 2026-11-20: added Focus Review
+
+New note [Focus Review - 2026-11-20](Specs%20&%20ADRs/Focus%20Review%20-%202026-11-20.md): one core promise, ten commands in `qasight --help` (`help --all`, `help --json` for the rest), a shorter README and an Overview that leads with what needs attention. The REST API table moved into the Architecture Overview and the v1.0 migration into the Stability and Deprecation Policy. Linked from the Specs README and the docs site menu.
+
+## 2026-11-20: added Upload Without Python
+
+New guide [Upload Without Python](Processes%20&%20Guides/Upload%20Without%20Python.md) and ADR [Go Uploader - 2026-11-20](Specs%20&%20ADRs/Go%20Uploader%20-%202026-11-20.md): `qasight-upload`, a one-file Go uploader for CI. Linked from Index, the Specs README, Team Server, the Agent Context Guide and the docs site menu.
+
+## 2026-11-20: added Merge and Automate
+
+New note [Merge and Automate - 2026-11-20](Specs%20&%20ADRs/Merge%20and%20Automate%20-%202026-11-20.md): 13 merges and automatic defaults (what's new after each run, no `--cycle` or ids needed, JSON for agents, one export, settings in `qasight.yaml`, one Settings page). Linked from the Specs README and the docs site menu.
+
+## 2026-11-20: added Closed-Network Monorepo Rollout
+
+New note [Closed-Network Monorepo Rollout - 2026-11-20](Specs%20&%20ADRs/Closed-Network%20Monorepo%20Rollout%20-%202026-11-20.md): one GitLab include that records every job of a monorepo, Behave and BehaveX in `qasight init --scan`, and the fixes a monorepo trial showed. Linked from the Specs README and the docs site menu.
+
+## 2026-11-28: added Agent-Ready Failures and Evidence Checks
+
+New note [Agent-Ready Failures and Evidence Checks - 2026-11-28](Specs%20&%20ADRs/Agent-Ready%20Failures%20and%20Evidence%20Checks%20-%202026-11-28.md): failure briefs, MCP drill-down, evidence checks and `expect:`, triage skills, flaky categories, CTRF, `--repeat-new`, issue reopen and Jira. Linked from the Specs README and the docs site menu.

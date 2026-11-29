@@ -2522,6 +2522,21 @@ export interface components {
         /** FlakyTestItem */
         FlakyTestItem: {
             /**
+             * Category
+             * @default
+             */
+            category: string;
+            /**
+             * Category Evidence
+             * @default
+             */
+            category_evidence: string;
+            /**
+             * Category Label
+             * @default
+             */
+            category_label: string;
+            /**
              * Cost Minutes
              * @default 0
              */
@@ -3031,6 +3046,20 @@ export interface components {
             status: "available" | "not_generated" | "failed";
             /** Summary */
             summary: string | null;
+        };
+        /**
+         * ProjectSetting
+         * @description One ``settings:`` value in effect (qasight/project_settings.py) and where it came from.
+         */
+        ProjectSetting: {
+            /** Env */
+            env: string;
+            /** Name */
+            name: string;
+            /** Source */
+            source: string;
+            /** Value */
+            value: string | null;
         };
         /**
          * QuarantineItem
@@ -3817,7 +3846,14 @@ export interface components {
             config_found: boolean;
             /** Default Stage Timeout S */
             default_stage_timeout_s: number | null;
+            /** Project Folder */
+            project_folder: string | null;
             retention: components["schemas"]["RetentionSettings"];
+            /**
+             * Settings
+             * @default []
+             */
+            settings: components["schemas"]["ProjectSetting"][];
         };
         /** RunSlice */
         RunSlice: {
@@ -3983,6 +4019,8 @@ export interface components {
          * @description Scan a folder on the server or a git URL with the switched-on tools.
          */
         ScorecardScanRequest: {
+            /** Diff Base */
+            diff_base?: string | null;
             /** Openapi */
             openapi?: string | null;
             /** Project */

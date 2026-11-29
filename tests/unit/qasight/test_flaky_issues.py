@@ -284,7 +284,8 @@ def test_config_from_env() -> None:
     defaults = flaky_issues.config_from_env({"TESTO_ISSUES_CLOSE_AFTER": "x"})
     assert (defaults.labels, defaults.close_after, defaults.assign) == (("flaky-test",), 10, False)
     assert flaky_issues.enabled({"TESTO_ISSUES": "GitHub"})
-    assert not flaky_issues.enabled({"TESTO_ISSUES": "jira"})
+    assert flaky_issues.tracker({"TESTO_ISSUES": "jira"}) == "jira"
+    assert not flaky_issues.enabled({"TESTO_ISSUES": "gitlab"})
 
 
 def test_marker_and_body_survive_hostile_names() -> None:
@@ -388,3 +389,95 @@ def test_cli_sync_dry_run(monkeypatch: pytest.MonkeyPatch, history) -> None:  # 
     result = CliRunner().invoke(app, ["issues", "sync", "--cycle", CYCLE, "--repo", "acme/x"])
     assert result.exit_code == 0, result.output
     assert "opened #100: Flaky test: test_x (api)" in result.output
+
+
+class ReopeningClient(FakeClient):
+    def __init__(self, closed: list[dict[str, Any]]) -> None:
+        super().__init__()
+        self.closed = closed
+
+    def list_closed_issues(self, *, labels: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+        self.calls.append(("list_closed", labels))
+        return list(self.closed)
+
+    def reopen(self, number: int) -> None:
+        self.calls.append(("reopen", number))
+
+
+def test_reopens_the_closed_issue_when_a_test_flips_again(history) -> None:  # noqa: ANN001
+    history(["passed", "failed", "passed"])
+    closed = {
+        "number": 7,
+        "title": "Flaky test: test_x (api)",
+        "body": f"was flaky\n{flaky_issues.marker(CYCLE, KEY)}",
+        "html_url": "https://github.com/acme/shop/issues/7",
+    }
+    client = ReopeningClient([closed])
+    result = _sync(client)
+    assert [(a.kind, a.number) for a in result.actions] == [("reopen", 7)]
+    writes = [c for c in client.writes() if c[0] != "list_closed"]
+    assert [w[0] for w in writes] == ["comment", "reopen"]
+    assert "flaky again" in writes[0][1][1]
+    assert flaky_issues.describe(result)[0].startswith("reopened #7")
+
+
+def test_jira_client_searches_creates_and_transitions() -> None:
+    from qasight.services.jira_issues import JiraClient, JiraSettingsError
+
+    seen: list[Any] = []
+    transitions = {
+        "transitions": [
+            {"id": "11", "to": {"statusCategory": {"key": "new"}}},
+            {"id": "31", "to": {"statusCategory": {"key": "done"}}},
+        ]
+    }
+
+    def opener(req: Any, timeout: float) -> _Response:
+        seen.append(req)
+        url = req.full_url
+        if url.endswith("/search"):
+            body = {
+                "issues": [
+                    {"id": "10042", "key": "PAY-7", "fields": {"summary": "s", "description": "d"}}
+                ]
+            }
+            return _Response(json.dumps(body).encode())
+        if url.endswith("/transitions") and req.get_method() == "GET":
+            return _Response(json.dumps(transitions).encode())
+        if url.endswith("/rest/api/2/issue"):
+            return _Response(b'{"id": "10043", "key": "PAY-8"}')
+        return _Response(b"")
+
+    client = JiraClient(
+        url="https://acme.atlassian.net/",
+        project="PAY",
+        email="a@b",
+        api_token="tok",
+        opener=opener,
+    )
+    issues = client.list_open_issues(labels=("flaky-test",))
+    assert issues == [
+        {
+            "number": 10042,
+            "key": "PAY-7",
+            "title": "s",
+            "body": "d",
+            "html_url": "https://acme.atlassian.net/browse/PAY-7",
+        }
+    ]
+    search = json.loads(seen[0].data)
+    assert 'project = "PAY"' in search["jql"] and "statusCategory != Done" in search["jql"]
+    assert seen[0].get_header("Authorization").startswith("Basic ")
+    made = client.create_issue(title="Flaky test: x", body="b", labels=("flaky test",))
+    assert made["number"] == 10043 and made["html_url"].endswith("/browse/PAY-8")
+    assert json.loads(seen[1].data)["fields"]["labels"] == ["flaky-test"]
+    client.close(10043)
+    assert json.loads(seen[-1].data) == {"transition": {"id": "31"}}
+    client.reopen(10043)
+    assert json.loads(seen[-1].data) == {"transition": {"id": "11"}}
+    with pytest.raises(JiraSettingsError, match="JIRA_PROJECT"):
+        JiraClient.from_env({"JIRA_URL": "https://x", "JIRA_TOKEN": "t"})
+    assert (
+        JiraClient.from_env({"JIRA_URL": "https://x", "JIRA_TOKEN": "t", "JIRA_PROJECT": "P"})._auth
+        == "Bearer t"
+    )

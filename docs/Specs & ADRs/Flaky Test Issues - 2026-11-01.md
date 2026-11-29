@@ -2,7 +2,7 @@
 type: spec
 status: current
 created: 2026-11-01
-updated: 2026-11-04
+updated: 2026-11-28
 related: "Command Reference, CI-CD Pipeline Setup, Flaky Test Quarantine - 2026-10-22, Alerts Where Developers Look - 2026-10-22"
 ---
 
@@ -36,3 +36,5 @@ Trunk, BuildPulse and Datadog open a ticket when a test turns flaky, assign it t
 - The hook makes one GitHub request per persisted run even when nothing is flaky (the list), and more only when it opens or closes something.
 - Owners in the body are `@mentions`, so they are notified even without `TESTO_ISSUES_ASSIGN`.
 - Tests: `tests/unit/qasight/test_flaky_issues.py` (fake client and fake opener: opens once, no duplicate, closes after N green runs, assignees and the 422 retry, dry run makes no writes, errors never raise, the CLI).
+
+Since 2026-11-28 a closed issue is reopened when its test turns flaky again, and `TESTO_ISSUES=jira` files the issues in Jira: see [Agent-Ready Failures and Evidence Checks - 2026-11-28](Agent-Ready%20Failures%20and%20Evidence%20Checks%20-%202026-11-28.md).

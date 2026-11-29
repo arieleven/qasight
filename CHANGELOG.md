@@ -10,14 +10,46 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 - CI: `no-bot-authors` check fails a pull request whose commits are authored by, or co-authored by, Claude, Cursor or Dependabot, so they stay off the Contributors list
+- Failure briefs for agents: `qasight runs failure TEST` (and MCP `get_failure`) gives one failure's error, stack frames with library frames folded, the source at the raise and the log's head, first error and tail, made by rules with no AI call; `--raw` for everything. Run JSON (`plan_finished.news.briefs`) and MCP `failing_tests` carry briefs and a failure-group id. The AI summary prompt keeps the log's error and tail instead of its first characters
+- MCP tools `get_failure`, `get_failure_group`, `search_log` and `log_range`, and `qasight runs log --grep / --from / --to`
+- "Did the right tests run?": every run warns when no tests ran, all or most were skipped, or a changed test file had no test in the run; `--expect-test`, `--expect-min-tests`, `--expect-pass-rate`, `--expect-max-failures`, `--expect-no-new-failures`, `--expect-max-duration` on `run` and `ingest`, and `expect:` per cycle in `qasight.yaml`, make a passing run exit 1 when broken
+- `qasight run --repeat-new N` runs the tests a change adds N more times and exits 1 if any fails once
+- `qasight mcp install` adds "why is CI red" and "triage this flaky test" skills for Claude Code
+- Flaky tests get a likely root-cause category (timeout, network, concurrency, ...) in `qasight flaky`, MCP and the cycle page
+- CTRF reports are read by `qasight ingest`, and `qasight export ctrf` writes a run as CTRF
+- Flaky-test issues reopen when a test flips again, and `TESTO_ISSUES=jira` files them in Jira
+- Closed networks, same day: the offline bundle has `quickstart.sh` and `site.env.example`. Fill `site.env` before you go in, then one command checks the GitLab token and test reports (`--check`), installs, starts the team server, records past pipelines with `ingest --from-gitlab` and schedules it every 15 minutes, with no change to any job
+- Monorepos on GitLab: `ci/gitlab/qasight-every-job.gitlab-ci.yml`, one include that records every job's test results on the team server (also in the offline bundle)
+- `qasight init --scan` finds Behave and BehaveX suites
+- `qasight ingest --from-gitlab` records GitLab pipelines' test reports through GitLab's API: each job a cycle, dated when it ran, child pipelines included, already-recorded pipelines skipped; no change to jobs that declare `artifacts: reports: junit:`
+- `qasight-upload`: a one-file uploader for CI jobs without Python (Go, no dependencies). Download it from the release and run `qasight-upload --cycle web-unit 'reports/**/*.xml'`; it sends the same upload as `qasight ingest --server`, with the same CI metadata, exit codes and `--json` event, and retries only when that can't record a run twice. Binaries for Linux, macOS and Windows (amd64, arm64) with checksums and a build provenance attestation are attached to each release; guide: Upload Without Python
 - `qasight export -o report.pdf` takes the format from the file's extension
 - CI runs the CLI end to end the way a coding agent calls it (`scripts/cli_e2e.py`): `qasight doctor` with no config, `try`, `ingest`, `qasight mcp` over stdio, `diff` and `export` in every format
 - Closed networks: `scripts/offline/bundle.sh` packs the wheels, Docker images and GitLab template into one file for a network with no internet, and `install.sh` installs it there (and pushes the images to your registry); guide: Closed Network Install
 - The team server compose files read `TESTO_REGISTRY` and `TESTO_POSTGRES_IMAGE`, and pass `TESTO_NO_UPDATE_CHECK` and the `TESTO_AI_*` settings to the server, so an AI model inside your network can be set from `.env`
 - The GitLab template takes `TESTO_IMAGE` and `TESTO_INSTALL` (`auto`: install only when the image has no `qasight`)
 - Code quality: CodeQL as a scorecard tool (Python, or JavaScript/TypeScript), opt-in
+- Code quality: three more opt-in scanners. Nuclei scans the running app at `--url` with the community templates (no DoS, fuzzing or intrusive ones); TruffleHog finds secrets and checks which are live; Claude security review has Claude Code read the code for exploitable bugs, or only a pull request's changes with the new `qasight scorecard scan --diff-base REF`
+
+- `qasight help --all` lists every command, grouped; `qasight help --json` describes every command, subcommand, alias and exit code for coding agents
+- `qasight ci preview`, `qasight lease pools` and `qasight config db`: the new homes of `qasight try`, `qasight pool` and `qasight config-db`, which keep working as aliases
+- `qasight run` and `qasight ingest` end with what's new since the previous run (new failures, still failing, fixed, newly flaky, slower); with `--ci` it is the `news` field of `plan_finished`
+- The project and its history are found from any subfolder, like git; `--cycle` is never required (the only cycle, or the newest run's)
+- Coding agents get JSON without asking (`CLAUDECODE=1`, `QASIGHT_AGENT=1`, `QASIGHT_OUTPUT=json`); `run` and `ingest` take `--json` as well as `--ci`; `doctor`, `runs`, `cycles list` and `ai status` take `--json`
+- In CI, `qasight run` and `qasight ingest` publish the result themselves (job summary, PR comment, alerts); `TESTO_PUBLISH=0` turns it off
+- `qasight summary [RUN] --against previous|last-green|<branch>|<id>`, and `qasight runs` to list, show and delete recorded runs
+- `qasight export site|badge|markdown|annotations`, or the format from `--out` (`-o public`, `-o badge.svg`, `-o summary.md`)
+- A `settings:` section in `qasight.yaml` for quarantine, flaky issues, schedules, redaction, publishing and the what's-new block; every `QASIGHT_*` variable is read as its `TESTO_*` name
+- `qasight init` imports the last 10 CI runs' results from GitHub (`--no-backfill` to skip)
+- `qasight doctor` checks the project folder, unknown config keys (`--strict`), each cycle and the settings in effect; `qasight flaky --quarantine` quarantines what it finds
+- UI: one Settings entry with Project, AI and Resources tabs; the Overview's Test health score opens in place with what drives it, what to fix and each cycle's score
 
 ### Fixed
+- The Closed Network Install guide and `install.sh` showed `qasight server init <folder>`; it is `--dir <folder>`
+- The team server reads the `TESTO_AI_*` settings from its environment (`.env`), as the closed network guide and the compose files already said; before, it ignored them and AI stayed off
+- `qasight init --ci gitlab|circleci`: two folders with the same runner no longer get the same job name, and the GitLab artifacts path includes the folder
+- `qasight ingest` with no files: finds results past a large checkout's first 20,000 files, and in a GitLab job leaves out earlier jobs' artifacts
+- `qasight ingest --server` packs more than 200 JUnit files (one per Behave feature) into a few, under the server's limit
 - `qasight diff` takes the run ids the UI, MCP and `qasight run` / `qasight ingest` show. A run's report archive now takes the run's id, so one id names a run everywhere; for older runs `qasight diff` finds the archive by cycle and time
 - `qasight try` and `qasight ingest` with no files leave out older JUnit files of the same tests (`run-1.xml` ... next to `run-8.xml`, or a results folder nobody cleans) instead of recording them all as one run with every test counted once per file, and say which they left out
 - `qasight doctor` with no `qasight.yaml` reports it as INFO and exits 0, since `ingest`, `ui` and `run -- <command>` need none; a config named with `-c` that is missing, or one that doesn't load, still fails
@@ -32,6 +64,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Code quality: Semgrep, gitleaks and Trivy are opt-in like CodeQL; Bandit stays the default security scanner. While one is off, MegaLinter leaves its linter out too. Switch them on with `qasight scorecard tools --on <tool>` or in the UI
 - Code quality: numbered versions sort by number whatever order they were scored in, and names such as `main` sit above them, so releases scored after `main` still line up on the Versions strip
 - The Pages demo's Code quality page shows every release since 1.0.0, and fake-api now has real findings to show
+- `qasight --help` leads with one promise and shows the ten core commands (init, demo, doctor, run, ingest, summary, flaky, ui, ci, mcp); every other command works the same and is listed by `qasight help --all`
+- The README is a short start page: what QASight answers, three commands, and one table of optional features; the details moved to the docs
+- The Overview leads with Needs attention and the latest run, shows Code quality only once a scorecard has run, and leaves delivery numbers to the Report page; Ask appears in the menu once an AI provider is set up and Resources once a resource pool exists
+
+### Deprecated
+- Pushing run metrics to InfluxDB (`INFLUXDB_*`) or a Prometheus Pushgateway (`PROMETHEUS_PUSHGATEWAY_URL`): use OpenTelemetry (an `otel` reporter or `qasight otel`). It keeps working until 2.0 and logs a warning once per process
 
 ### Security
 - QASight's own scan is clean (Bandit, pip-audit, npm audit, zizmor, Ruff): asserts in shipped code are explicit errors, storage counts use SQLAlchemy instead of f-string SQL, the GitHub Action checks its API URL's scheme, Allure's glob and minimatch and the frontend's eslint minimatch are overridden to fixed versions, and Dependabot waits 7 days before offering a new release

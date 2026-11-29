@@ -52,16 +52,34 @@ describe("AppShell mobile menu", () => {
     const labels = within(panel)
       .getAllByRole("link")
       .map((link) => link.textContent);
-    expect(labels).toEqual(["Overview", "Runs", "Cycles", "Test health", "Releases", "Report", "Ask", "Resources", "AI settings"]);
+    // Ask waits until AI is set up; AI and Resources are tabs of Settings.
+    expect(labels).toEqual(["Overview", "Runs", "Cycles", "Releases", "Report", "Settings"]);
     expect(within(panel).getAllByText(/^(Tests|Releases|Share|Settings)$/, { selector: "p" }).map((p) => p.textContent)).toEqual([
       "Tests",
       "Releases",
-      "Share",
-      "Settings"
+      "Share"
     ]);
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("adds Ask once AI is set up", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        const body = url.includes("/ai/config/status")
+          ? { enabled: true, configured: true }
+          : url.endsWith("/resources")
+            ? { pools: [{ name: "devices" }] }
+            : {};
+        return Promise.resolve({ ok: !!Object.keys(body).length, status: 200, json: async () => body });
+      })
+    );
+    renderShell();
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    const panel = screen.getByRole("navigation", { name: "Main" });
+    await waitFor(() => expect(within(panel).getByRole("link", { name: "Ask" })).toBeInTheDocument());
   });
 
   it("closes after navigating", async () => {

@@ -2,7 +2,7 @@
 type: reference
 status: current
 created: 2026-06-25
-updated: 2026-11-05
+updated: 2026-11-28
 ---
 
 # Troubleshooting and Error Codes
@@ -141,9 +141,12 @@ When the executor sets an error string (timeout, missing binary):
   "exit_code":1,
   "duration_s":12.5,
   "stages":[...],
-  "error":null
+  "error":null,
+  "news":{"run_id":"...","baseline_run_id":"...","new_failures":[...],"known_failures":[...],"fixed":[...],"newly_flaky":[...],"slower":[...]}
 }
 ```
+
+`news` is the what's-new block a human run prints (`qasight/services/run_news.py`): `null` when nothing was recorded or `TESTO_RUN_NEWS=0`. It rides on `plan_finished` so that event stays last.
 
 ### `plan_aborted` (engine `fail_fast`)
 
@@ -345,6 +348,10 @@ QASight looks for each runtime's own stack overflow line (Python `RecursionError
 - Crash: run the test under a debugger or AddressSanitizer; a crash is a bug in native code (or a C extension), not a failed assertion
 
 ---
+
+### Expectation not met (exit 1)
+
+Every test passed, but a `--expect-*` flag or the cycle's `expect:` rule was broken (an expected test didn't run, too few tests, pass rate, failures, new failures, duration). The `Expectation` lines after the run (or `expectations.failed` on `plan_finished` with `--ci`) name the rule. See [Command Reference § Did the right tests run?](Command%20Reference.md#did-the-right-tests-run). `qasight run --repeat-new` also exits `1` when a new test failed in a repeat run.
 
 ### Test / assertion failures (exit 1)
 

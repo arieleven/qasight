@@ -6,26 +6,41 @@ import { apiClient } from "../lib/api-client";
 import { EYE_BRAND_GREEN, EyeLogo } from "../components/mascot";
 import { scoreTone } from "../features/health/score";
 import { DemoBadge } from "../components/StaticBuildBanner";
+import { IS_STATIC_BUILD } from "../lib/static-backend";
 import { Icons } from "../components/ui";
 
-/** A menu entry. `also` lists pages reached from it (a button on its page) that keep it highlighted. */
-type NavLinkSpec = { to: string; label: string; icon: ComponentType; end?: boolean; also?: string[] };
+/**
+ * A menu entry. `also` lists pages reached from it (a button on its page) that keep it highlighted.
+ * `when` names an optional feature: the entry shows only once that feature is set up (or while its
+ * page is open), so a new user sees the pages about their tests and nothing to configure first.
+ */
+type NavLinkSpec = {
+  to: string;
+  label: string;
+  icon: ComponentType;
+  end?: boolean;
+  also?: string[];
+  when?: OptionalFeature;
+};
+type OptionalFeature = "ai";
 type NavGroup = { title?: string; links: NavLinkSpec[] };
 
 /**
  * The menu, grouped by the question each page answers: what needs me now,
- * how are my tests doing, how is each release doing, what do I hand to others,
+ * how are my tests doing (the Overview's Test health score opens in place; /test-health
+ * is its full page), how is each release doing, what do I hand to others,
  * and how QASight is set up. Compare, Quick run and Try a file are buttons on
  * the pages they belong to (Runs, Cycles, the welcome page), not menu items.
+ * Ask appears once an AI provider is set up. Settings is one entry: its tabs are the
+ * project (history, retention, settings in effect), AI and resource pools.
  */
 export const NAV_GROUPS: NavGroup[] = [
-  { links: [{ to: "/", label: "Overview", icon: Icons.HomeIcon, end: true }] },
+  { links: [{ to: "/", label: "Overview", icon: Icons.HomeIcon, end: true, also: ["/test-health"] }] },
   {
     title: "Tests",
     links: [
       { to: "/runs", label: "Runs", icon: Icons.RunsIcon, also: ["/compare"] },
-      { to: "/cycles", label: "Cycles", icon: Icons.CyclesIcon, also: ["/quick-run"] },
-      { to: "/test-health", label: "Test health", icon: Icons.HeartIcon }
+      { to: "/cycles", label: "Cycles", icon: Icons.CyclesIcon, also: ["/quick-run"] }
     ]
   },
   {
@@ -36,15 +51,11 @@ export const NAV_GROUPS: NavGroup[] = [
     title: "Share",
     links: [
       { to: "/report", label: "Report", icon: Icons.ReportIcon },
-      { to: "/ask", label: "Ask", icon: Icons.ChatIcon }
+      { to: "/ask", label: "Ask", icon: Icons.ChatIcon, when: "ai" }
     ]
   },
   {
-    title: "Settings",
-    links: [
-      { to: "/resources", label: "Resources", icon: Icons.KeyIcon },
-      { to: "/settings/ai", label: "AI settings", icon: Icons.SparkIcon }
-    ]
+    links: [{ to: "/settings", label: "Settings", icon: Icons.SparkIcon, also: ["/settings/ai", "/resources"] }]
   }
 ];
 
@@ -52,6 +63,9 @@ const NAV_LINKS = NAV_GROUPS.flatMap((g) => g.links);
 
 /** Pages without a menu entry of their own: the crumb they show under the entry they belong to. */
 const SUB_PAGES: Record<string, string> = {
+  "/test-health": "Test health",
+  "/settings/ai": "AI",
+  "/resources": "Resources",
   "/compare": "Compare",
   "/quick-run": "Quick run",
   "/code-quality": "Code quality",
@@ -232,11 +246,31 @@ export function AppShell() {
   );
 }
 
+/** Which optional features are set up; unknown (loading, API down) counts as not set up. */
+function useOptionalFeatures(): Record<OptionalFeature, boolean> {
+  const ai = useQuery({
+    queryKey: ["ai-config-status"],
+    queryFn: () => apiClient.getAiConfigStatus(),
+    staleTime: 5 * 60_000,
+    retry: false
+  });
+  return {
+    // The static demo shows Ask with its recorded examples, so it stays in that menu.
+    ai: IS_STATIC_BUILD || Boolean(ai.data?.enabled && ai.data?.configured)
+  };
+}
+
 function NavGroups({ size = "compact" }: { size?: "compact" | "touch" }) {
+  const features = useOptionalFeatures();
+  const { pathname } = useLocation();
+  const groups = NAV_GROUPS.map((group) => ({
+    ...group,
+    links: group.links.filter((link) => !link.when || features[link.when] || under(pathname, link.to))
+  })).filter((group) => group.links.length > 0);
   return (
     <>
-      {NAV_GROUPS.map((group) => (
-        <div key={group.title ?? "home"} className="flex flex-col gap-1">
+      {groups.map((group) => (
+        <div key={group.title ?? group.links[0]?.to} className="flex flex-col gap-1">
           {group.title ? (
             <p className={`mb-1 px-4 text-[11px] font-bold uppercase tracking-wider text-ink-400 ${size === "touch" ? "mt-3" : "mt-4"}`}>
               {group.title}

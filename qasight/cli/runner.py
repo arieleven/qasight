@@ -29,6 +29,8 @@ from qasight.config.triggers import TriggerResult
 from qasight.engine.exit_codes import EngineExitCode
 
 if TYPE_CHECKING:
+    from qasight.config.expectations import Expectations
+    from qasight.services.run_expectations import ExpectationReport
     from qasight.services.test_selection import Selection
 
 
@@ -56,6 +58,7 @@ def execute_plan_command(
     coverage: list[Path] | None = None,
     tests: list[str] | None = None,
     rerun_failed: str | None = None,
+    repeat_new: int = 0,
 ) -> int:
     """Load + resolve + execute one plan (or every cycle when ``plan_name == 'all'``)."""
     try:
@@ -66,6 +69,13 @@ def execute_plan_command(
     _print_config_warnings(cfg.warnings, console=console, ci=ci)
     coverage_reports = tuple(p.expanduser().resolve() for p in coverage or ())
 
+    if repeat_new and (plan_name == "all" or not persist):
+        _emit_config_error(
+            console=console,
+            exc=ConfigError("--repeat-new needs one cycle and a recorded run (no --no-persist)."),
+            ci=ci,
+        )
+        return int(EngineExitCode.INVALID_INPUT)
     selection = None
     if tests or rerun_failed:
         from qasight.services import test_selection
@@ -124,7 +134,7 @@ def execute_plan_command(
         _emit_config_error(console=console, exc=exc, ci=ci)
         return int(EngineExitCode.INVALID_INPUT)
 
-    return _execute_one_cycle(
+    code = _execute_one_cycle(
         cfg=cfg,
         plan=plan,
         console=console,
@@ -138,6 +148,98 @@ def execute_plan_command(
         coverage_reports=coverage_reports,
         selection=selection,
     )
+    if repeat_new and code not in (EngineExitCode.INTERRUPTED, EngineExitCode.TERMINATED):
+        code = max(
+            code,
+            _repeat_new_tests(
+                cfg=cfg,
+                plan=plan,
+                console=console,
+                ci=ci,
+                repeats=repeat_new,
+                workers_override=workers_override,
+                report_db=report_db,
+            ),
+        )
+    return code
+
+
+def _latest_run_id(cycle: str) -> str | None:
+    from qasight.history.read_model import latest_run_per_cycle
+
+    run = latest_run_per_cycle().get(cycle)
+    return run.run_id if run is not None else None
+
+
+def _repeat_new_tests(
+    *,
+    cfg: QASightConfig,
+    plan: Plan,
+    console: Console,
+    ci: bool,
+    repeats: int,
+    workers_override: int | None,
+    report_db: bool,
+) -> int:
+    """``--repeat-new``: rerun the tests the baseline didn't have; 1 if any of them fails once."""
+    from rich.markup import escape
+
+    from qasight.cli.ui.renderers import emit_ndjson
+    from qasight.services import repeat_new
+
+    run_id = _latest_run_id(plan.name)
+    found = repeat_new.new_tests(run_id) if run_id else None
+    if found is None or not found.tests:
+        why = (
+            "no baseline run to compare with"
+            if found is not None and found.baseline_run_id is None
+            else "no new tests"
+        )
+        if ci:
+            emit_ndjson({"event": "repeat_new", "repeats": 0, "skipped": why})
+        else:
+            console.print(f"[muted]--repeat-new: {why}; nothing to repeat.[/]")
+        return int(EngineExitCode.SUCCESS)
+    from dataclasses import replace
+
+    from qasight.config.expectations import Expectations
+    from qasight.services import run_expectations
+
+    selection = repeat_new.selection_for(found)
+    run_ids: list[str] = []
+    # The repeats run a few tests on purpose: the main run's expectations stand.
+    saved = (run_expectations.requested(), run_expectations.last_report())
+    run_expectations.set_requested(Expectations())
+    narrowed = replace(plan, expect=Expectations())
+    try:
+        for _ in range(repeats):
+            ec = _execute_one_cycle(
+                cfg=cfg,
+                plan=narrowed,
+                console=console,
+                stream=False,
+                ci=ci,
+                persist=True,
+                workers_override=workers_override,
+                force=True,
+                report_db=report_db,
+                selection=selection,
+            )
+            latest = _latest_run_id(plan.name)
+            if latest and latest not in run_ids and latest != run_id:
+                run_ids.append(latest)
+            if ec in (EngineExitCode.INTERRUPTED, EngineExitCode.TERMINATED):
+                return int(ec)
+    finally:
+        run_expectations.restore(*saved)
+    result = repeat_new.verdict(found, run_ids, repeats)
+    if ci:
+        emit_ndjson(result.to_dict())
+    else:
+        for line in repeat_new.render_lines(found, result):
+            tone = "fail" if "Unstable" in line else "muted"
+            console.print(f"[{tone}]{escape(line)}[/]", highlight=False)
+    return int(EngineExitCode.DOMAIN_FAILURE) if result.unstable else int(EngineExitCode.SUCCESS)
 
 
 def execute_ingest_command(
@@ -336,11 +438,17 @@ def _execute_one_cycle(
     service = CycleRunService(
         listener=_ConsoleCycleListener(console=console, ci=ci), console=console
     )
+    renderer = (
+        CIRenderer(defer_finish=True)
+        if ci
+        else _pick_renderer(console=console, stream=stream, ci=ci)
+    )
+    outcome = None
     try:
         outcome = service.run(
             cfg=cfg,
             plan=plan,
-            renderer=_pick_renderer(console=console, stream=stream, ci=ci),
+            renderer=renderer,
             options=CycleRunOptions(
                 persist=persist,
                 force=force,
@@ -355,7 +463,122 @@ def _execute_one_cycle(
     except (NoStagesEnabledError, SelectionError) as exc:
         _emit_config_error(console=console, exc=exc, ci=ci)
         return int(EngineExitCode.INVALID_INPUT)
+    finally:
+        expectations = None
+        if outcome is not None and outcome.run_id and not outcome.skipped:
+            expectations = check_expectations(outcome.run_id, plan.expect)
+        if isinstance(renderer, CIRenderer):
+            news = None
+            if outcome is not None and outcome.run_id and not outcome.skipped:
+                news = run_news_dict(outcome.run_id)
+            renderer.finish(
+                news=news, expectations=expectations.to_dict() if expectations else None
+            )
+    if not ci and outcome.run_id and not outcome.skipped:
+        emit_run_news(console=console, run_id=outcome.run_id)
+        if expectations is not None:
+            emit_expectations(console=console, report=expectations)
+    if outcome.run_id and not outcome.skipped:
+        auto_publish(cycle=plan.name, config_path=cfg.source_path)
     return outcome.exit_code
+
+
+def auto_publish(*, cycle: str, config_path: Path | None) -> None:
+    """In CI, publish the run just recorded: PR/MR comment, job summary, annotations, alerts.
+
+    What ``qasight ci publish`` does, so a pipeline needs only ``qasight run`` (or
+    ``ingest``). Messages go to stderr, so ``--ci`` stdout stays NDJSON. Off with
+    ``TESTO_PUBLISH=0`` (or ``settings: {publish: false}``); never changes the exit code.
+    """
+    import os
+    import sys
+
+    try:
+        from qasight.services.ci_publish import PublishOptions, auto_publish_enabled, publish
+
+        env = dict(os.environ)
+        if not auto_publish_enabled(env):
+            return
+        publish(
+            cycle=cycle,
+            env=env,
+            opts=PublishOptions(config_path=config_path),
+            echo=lambda line: print(f"qasight publish: {line}", file=sys.stderr),
+            skip_published=False,
+        )
+    except Exception as exc:  # noqa: BLE001 — the run is recorded; publishing is best-effort
+        print(f"qasight publish: skipped ({exc})", file=sys.stderr)
+
+
+def check_expectations(run_id: str, cycle_rules: Expectations) -> ExpectationReport | None:
+    """ "Did the right tests run?" for the run just recorded; never fails the run itself."""
+    try:
+        from qasight.services import run_expectations
+
+        return run_expectations.check_run(run_id, cycle_rules.merged(run_expectations.requested()))
+    except Exception:  # noqa: BLE001 — a check that crashes must not hide the run
+        return None
+
+
+def emit_expectations(*, console: Console, report: ExpectationReport) -> None:
+    from rich.markup import escape
+
+    from qasight.services.run_expectations import render_lines
+
+    for line in render_lines(report):
+        tone = "fail" if line.startswith("  Expectation") else "warn"
+        console.print(f"[{tone}]{escape(line)}[/]", highlight=False)
+
+
+def _news_enabled() -> bool:
+    import os
+
+    return os.environ.get("TESTO_RUN_NEWS", "").strip().lower() not in {"0", "false", "no", "off"}
+
+
+def run_news_dict(run_id: str) -> dict[str, object] | None:
+    """The run's news for ``plan_finished``'s ``news`` field, or ``None``."""
+    if not _news_enabled():
+        return None
+    try:
+        from qasight.services.run_news import run_news
+
+        news = run_news(run_id)
+    except Exception:  # noqa: BLE001 — the summary is a bonus, never a failure
+        return None
+    return news.to_dict() if news is not None else None
+
+
+def emit_run_news(*, console: Console, run_id: str) -> None:
+    """End a recorded run with what's new in it (new failures, flaky, slower, fixed).
+
+    ``--ci`` puts the same data on ``plan_finished`` as ``news`` instead. Never
+    fails the run: the run is already recorded, and its exit code stands.
+    ``TESTO_RUN_NEWS=0`` turns it off.
+    """
+    if not _news_enabled():
+        return
+    try:
+        from qasight.services.run_news import render_lines, run_news
+
+        news = run_news(run_id)
+    except Exception:  # noqa: BLE001 — the summary is a bonus, never a failure
+        return
+    if news is None:
+        return
+    from rich.markup import escape
+
+    lines = render_lines(news)
+    style = "fail" if news.outcome == "failed" else "ok"
+    console.print(f"[{style}]{escape(lines[0])}[/]", highlight=False)
+    for line in lines[1:-1]:
+        tone = "fail" if line.startswith(("  New failure", "  Still failing")) else "warn"
+        if line.startswith(("  Fixed", "  Nothing new")):
+            tone = "ok"
+        if line.startswith("  …"):
+            tone = "muted"
+        console.print(f"[{tone}]{escape(line)}[/]", highlight=False)
+    console.print(f"[muted]{escape(lines[-1])}[/]", highlight=False)
 
 
 class _ConsoleCycleListener:
@@ -406,9 +629,7 @@ class _ConsoleCycleListener:
                 "(may not complete if the process exits immediately).[/]"
             )
         elif report_id is not None:
-            self._console.print(
-                f"[muted]Recorded run[/] [bold]{report_id}[/] [muted](see it with `qasight ui`)[/]"
-            )
+            self._console.print(f"[muted]Recorded run[/] [bold]{report_id}[/]")
 
 
 def _emit_cycle_trigger_event(*, ci: bool, plan: Plan, tr: TriggerResult) -> None:

@@ -6,9 +6,14 @@ thin wrapper over a service the CLI and the API already use (run failures, flaky
 detection, test history, Compare, project health, triage), so there is one read path.
 
 The tool functions live on :class:`HistoryTools` and return plain JSON-able dicts with
-capped sizes: failure messages are cut to their first line, lists to :data:`MAX_ITEMS`,
-and no log or trace is ever returned. They need no MCP SDK; only :func:`build_server`
-imports it (the ``mcp`` extra), so ``import qasight`` never does.
+capped sizes: lists of failures carry each failure's first line, its failure-group id
+and, for the first few distinct causes, a rule-based brief
+(:mod:`qasight.services.failure_brief`); lists stop at :data:`MAX_ITEMS`. The full
+story is one call away, brief first and raw on demand: ``get_failure`` (one failure's
+brief, ``raw=true`` for the whole message, trace and logs), ``get_failure_group`` (every
+test that failed the same way, across runs), ``search_log`` and ``log_range``
+(:mod:`qasight.services.failure_lookup`). They need no MCP SDK; only
+:func:`build_server` imports it (the ``mcp`` extra), so ``import qasight`` never does.
 
 Write tools (``mark_failure_cause``) are registered only with ``allow_writes``.
 """
@@ -33,6 +38,9 @@ MAX_RUNS = 100
 MAX_WINDOW = 100
 # Failure messages: first line only, at most this many characters.
 MAX_MESSAGE = 300
+# Briefs sent inline with a list of failures: one per distinct cause, this many, this long.
+INLINE_BRIEFS = 3
+INLINE_BRIEF_CHARS = 1_500
 _FAILED = frozenset({"failed", "broken"})
 
 READ_TOOLS = (
@@ -44,6 +52,10 @@ READ_TOOLS = (
     "test_history",
     "compare_runs",
     "project_health",
+    "get_failure",
+    "get_failure_group",
+    "search_log",
+    "log_range",
 )
 WRITE_TOOLS = ("mark_failure_cause",)
 
@@ -128,6 +140,9 @@ class HistoryTools:
 
     @staticmethod
     def _failures(run: CompletedRunView, limit: int = MAX_ITEMS) -> dict[str, Any]:
+        from qasight.history.cases import cases_for_run
+        from qasight.services.failure_brief import group_id
+        from qasight.services.failure_lookup import brief_for
         from qasight.services.run_failures import load_run_failures
 
         result = load_run_failures(run.run_id)
@@ -141,6 +156,7 @@ class HistoryTools:
                 "stage": t.stage,
                 "status": t.status,
                 "message": _short(t.message),
+                "group_id": group_id(t.message),
                 "new": t.new,
                 "failing_runs": t.failing_runs,
                 "failing_since_run_id": t.failing_since_run_id,
@@ -150,6 +166,24 @@ class HistoryTools:
             }
             for t in result.tests[:limit]
         ]
+        # A brief for the first failure of each of the first few causes: the agent often
+        # needs nothing more, and get_failure has the rest.
+        briefs: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        cases = cases_for_run(run) if result.tests else {}
+        for t in result.tests:
+            gid = group_id(t.message) or t.key
+            if gid in seen or len(briefs) >= INLINE_BRIEFS:
+                continue
+            seen.add(gid)
+            case = cases.get(t.key)
+            if case is None:
+                continue
+            try:
+                brief = brief_for(run, t.key, case, max_chars=INLINE_BRIEF_CHARS)
+            except Exception:  # noqa: BLE001 - a missing brief must never hide the list
+                continue
+            briefs.append({"test": t.full_name or t.name, "group_id": gid, "brief": brief.render()})
         return {
             "failing": len(result.tests),
             "new_failures": result.new_failures,
@@ -158,8 +192,10 @@ class HistoryTools:
             "tests": tests,
             "truncated": len(result.tests) > limit,
             "same_cause_groups": [
-                {"message": _short(g.message), "count": g.count} for g in result.groups[:MAX_ITEMS]
+                {"message": _short(g.message), "count": g.count, "group_id": group_id(g.message)}
+                for g in result.groups[:MAX_ITEMS]
             ],
+            "briefs": briefs,
             "rerun_commands": list(result.rerun_commands),
         }
 
@@ -242,6 +278,8 @@ class HistoryTools:
                 "quarantined": bool(rules)
                 and matching_rule(rules, name=t.name, full_name=t.full_name) is not None,
                 "reasons": list(t.reasons),
+                "category": t.category,
+                "category_evidence": t.category_evidence,
             }
             for t in report.flaky[:MAX_ITEMS]
         ]
@@ -343,12 +381,30 @@ class HistoryTools:
         except DeltaComparisonError as exc:
             raise ToolInputError(str(exc)) from exc
         with tempfile.TemporaryDirectory(prefix="testo-mcp-diff-") as td:
-            changes = diff_run_snapshots(baseline=baseline, current=current, tmp=Path(td))
+            snapshot_changes = diff_run_snapshots(baseline=baseline, current=current, tmp=Path(td))
         order = {"regression": 0, "fix": 1, "status_change": 2, "added": 3, "removed": 4}
-        changes.sort(key=lambda c: (order.get(c.kind, 9), c.name))
+        snapshot_changes.sort(key=lambda c: (order.get(c.kind, 9), c.name))
+        changes = [
+            {
+                "name": c.name,
+                "group": c.group,
+                "kind": c.kind,
+                "baseline_status": c.baseline_status,
+                "current_status": c.current_status,
+                "duration_delta_ms": c.duration_delta_ms,
+            }
+            for c in snapshot_changes
+        ]
+        if not changes:
+            # No per-test report files kept (``run -- <command>``, ``--no-report-db``):
+            # the run history's own per-test rows still say what changed.
+            from qasight.services.run_news import case_changes
+
+            changes = case_changes(baseline, current)
         counts: dict[str, int] = {}
         for c in changes:
-            counts[c.kind] = counts.get(c.kind, 0) + 1
+            kind = str(c["kind"])
+            counts[kind] = counts.get(kind, 0) + 1
         return {
             "baseline": _run_summary(baseline),
             "current": _run_summary(current),
@@ -364,17 +420,7 @@ class HistoryTools:
                 for m in delta.metrics
             ],
             "test_changes": counts,
-            "changes": [
-                {
-                    "name": c.name,
-                    "group": c.group,
-                    "kind": c.kind,
-                    "baseline_status": c.baseline_status,
-                    "current_status": c.current_status,
-                    "duration_delta_ms": c.duration_delta_ms,
-                }
-                for c in changes[:MAX_ITEMS]
-            ],
+            "changes": changes[:MAX_ITEMS],
             "truncated": len(changes) > MAX_ITEMS,
         }
 
@@ -389,6 +435,79 @@ class HistoryTools:
             {**c, "created_at": _iso(c["created_at"])} for c in data["by_cycle"][:MAX_RUNS]
         ]
         return data
+
+    def get_failure(self, run_id: str, test: str, raw: bool = False) -> dict[str, Any]:
+        """One failing test's brief: the error, its frames (library frames folded), the source at the raise and the log's head, first error and tail.
+
+        `test` is the test's name, full name or key (a unique part works). With `raw`,
+        also the whole message, trace and the logs' tails. Ask for raw only when the
+        brief isn't enough.
+        """
+        from qasight.services.failure_lookup import FailureLookupError, get_failure
+
+        try:
+            return get_failure(str(run_id or "").strip(), test, raw=bool(raw))
+        except FailureLookupError as exc:
+            raise ToolInputError(str(exc)) from exc
+
+    def get_failure_group(
+        self, group_id: str, cycle: str | None = None, runs: int = 20
+    ) -> dict[str, Any]:
+        """Every failing test whose first error line matches `group_id` (from failing_tests or get_failure), across the last `runs` runs (1-100), optionally of one cycle."""
+        from qasight.services.failure_lookup import FailureLookupError, failure_group
+
+        try:
+            return failure_group(group_id, cycle=(cycle or "").strip() or None, runs=runs)
+        except FailureLookupError as exc:
+            raise ToolInputError(str(exc)) from exc
+
+    def search_log(
+        self,
+        run_id: str,
+        pattern: str,
+        test: str | None = None,
+        log: str | None = None,
+        context: int = 2,
+    ) -> dict[str, Any]:
+        """Lines matching `pattern` (a case-insensitive regular expression) in a run's logs, with `context` lines around each (0-10).
+
+        With `test`, that test's captured output and its stage's log come first; `log`
+        picks one log by name (the result lists them).
+        """
+        from qasight.services.failure_lookup import FailureLookupError, search_log
+
+        try:
+            return search_log(
+                str(run_id or "").strip(),
+                pattern,
+                test=(test or "").strip() or None,
+                log=(log or "").strip() or None,
+                context=context,
+            )
+        except FailureLookupError as exc:
+            raise ToolInputError(str(exc)) from exc
+
+    def log_range(
+        self,
+        run_id: str,
+        start: int = 1,
+        end: int | None = None,
+        test: str | None = None,
+        log: str | None = None,
+    ) -> dict[str, Any]:
+        """Lines `start` to `end` (1-based, inclusive; negative counts from the end, so -50 is the last 50) of one of a run's logs, at most 400."""
+        from qasight.services.failure_lookup import FailureLookupError, log_range
+
+        try:
+            return log_range(
+                str(run_id or "").strip(),
+                start,
+                end,
+                test=(test or "").strip() or None,
+                log=(log or "").strip() or None,
+            )
+        except FailureLookupError as exc:
+            raise ToolInputError(str(exc)) from exc
 
     # -- write tools -----------------------------------------------------------
 
@@ -463,7 +582,9 @@ def build_server(tools: HistoryTools, *, allow_writes: bool = False) -> Any:
         instructions=(
             "This project's QASight test run history: cycles, runs, failing tests with "
             "rerun commands, flaky tests, one test's history, run comparisons and project "
-            "health. Start with list_cycles or failing_tests."
+            "health. Start with list_cycles or failing_tests; get_failure gives one "
+            "failure's brief (raw=true for everything), get_failure_group the tests that "
+            "failed the same way, search_log and log_range the logs."
             + (
                 " mark_failure_cause records why a failure happens."
                 if allow_writes

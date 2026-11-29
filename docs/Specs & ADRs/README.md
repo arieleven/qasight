@@ -2,7 +2,7 @@
 type: spec
 status: current
 created: 2026-06-25
-updated: 2026-11-16
+updated: 2026-11-28
 ---
 
 # Specs & ADRs
@@ -24,12 +24,17 @@ Design decisions that still describe the code. The code is the source of truth; 
 | Architecture review: read-side scaling, migrations, layering enforcement (proposals only) | [Architecture Review - 2026-10-31](Architecture%20Review%20-%202026-10-31.md) |
 | Adoption blockers: single sign-on, one-click hosting (Render, Helm), the stability promise | [Adoption Blockers - 2026-11-12](Adoption%20Blockers%20-%202026-11-12.md) |
 | Release scorecard: the repo review tools on any repository or version, a 0-100 score per version, compared with the last one, and a release gate | [Release Scorecard - 2026-11-12](Release%20Scorecard%20-%202026-11-12.md) |
+| Go uploader: `qasight-upload`, one static binary that sends results to a team server with no Python, the same ingest request | [Go Uploader - 2026-11-20](Go%20Uploader%20-%202026-11-20.md) |
 | Closed network install: one bundle with wheels and images, registry and AI from the environment, GitLab template with your own image | [Closed Network Install - 2026-11-15](Closed%20Network%20Install%20-%202026-11-15.md) |
+| Closed-network monorepo: one GitLab include records every job, Behave/BehaveX in `init --scan`, no double-recorded artifacts, big BDD uploads packed | [Closed-Network Monorepo Rollout - 2026-11-20](Closed-Network%20Monorepo%20Rollout%20-%202026-11-20.md) |
+| Agent-ready failures: rule-based failure briefs, MCP drill-down (get_failure, logs), "did the right tests run" checks and `expect:` rules, triage skills, flaky categories, CTRF, `--repeat-new`, issue reopen and Jira | [Agent-Ready Failures and Evidence Checks - 2026-11-28](Agent-Ready%20Failures%20and%20Evidence%20Checks%20-%202026-11-28.md) |
 | Plug and play: attach to existing CI workflows, `qasight run -- <command>`, setup from GitHub, day-one history, no-Python install, per-package monorepo cycles, Cypress | [Plug and Play - 2026-11-12](Plug%20and%20Play%20-%202026-11-12.md) |
 | Scorecard on MegaLinter: MegaLinter runs the linters for any language, scores follow SonarQube (worst security finding) and Codacy (issue density per 1,000 lines), new findings per version | [Scorecard on MegaLinter - 2026-11-12](Scorecard%20on%20MegaLinter%20-%202026-11-12.md) |
 | Test labels and issue links, then environments, chosen-test runs and releases (gaps found next to Allure TestOps) | [Test Labels, Environments and Releases - 2026-11-02](Test%20Labels,%20Environments%20and%20Releases%20-%202026-11-02.md) |
 | Better flaky signal: retries, same-commit results, flips per branch, broken kept apart | [Better Flaky Signal - 2026-11-01](Better%20Flaky%20Signal%20-%202026-11-01.md) |
 | CLI-only bug hunt: what a UI review misses, eight fixes and a CLI end-to-end CI job | [CLI-Only Bug Hunt - 2026-11-15](CLI-Only%20Bug%20Hunt%20-%202026-11-15.md) |
+| Focus review: one promise, ten core commands in `--help`, an Overview that leads with what needs attention, optional pages shown once set up | [Focus Review - 2026-11-20](Focus%20Review%20-%202026-11-20.md) |
+| Merge and automate: run and ingest end with what's new, no `--cycle` or ids needed, JSON for agents, publish from `run` in CI, one export, settings in `qasight.yaml`, one Settings page, Test health inside the Overview | [Merge and Automate - 2026-11-20](Merge%20and%20Automate%20-%202026-11-20.md) |
 | Importer and integration bug hunt: ranked findings, fixes and proposals | [Importer and Integration Bug Hunt - 2026-10-31](Importer%20and%20Integration%20Bug%20Hunt%20-%202026-10-31.md) |
 | Engine fixes from the bug hunt: one run of a cycle at a time, and the other proposals | [Engine Fixes - 2026-11-01](Engine%20Fixes%20-%202026-11-01.md) |
 | Interview-readiness batch (pull requests 67 to 91, v1.1.0) | [Interview Readiness Fixes - 2026-10-07](Interview%20Readiness%20Fixes%20-%202026-10-07.md) |

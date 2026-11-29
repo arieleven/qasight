@@ -1,25 +1,32 @@
-"""``qasight issues sync`` — open GitHub issues for a cycle's flaky tests and close fixed ones.
+"""``qasight issues sync`` — open issues for a cycle's flaky tests, close fixed ones, reopen relapses.
 
-The same pass runs after every recorded run when ``TESTO_ISSUES=github``
+The same pass runs after every recorded run when ``TESTO_ISSUES=github`` or ``jira``
 (:mod:`qasight.services.flaky_issues`); this command runs it now, for one
-cycle, and prints what it did. The token comes from the environment only.
+cycle, and prints what it did. Tokens come from the environment only.
 """
 
 from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
 
 import typer
 
 from qasight.engine.exit_codes import EngineExitCode
 
 app = typer.Typer(
-    help="GitHub issues for flaky tests: one per flaky test, closed once it is stable.",
+    help="GitHub or Jira issues for flaky tests: one per test, closed when stable, reopened if not.",
     no_args_is_help=True,
 )
 
 
 @app.command("sync")
 def sync(
-    cycle: str = typer.Option(..., "--cycle", help="Cycle whose flaky tests to sync."),
+    cycle: str | None = typer.Option(
+        None,
+        "--cycle",
+        help="Cycle whose flaky tests to sync (default: the only cycle in qasight.yaml, else the newest recorded run's).",
+    ),
     dry_run: bool = typer.Option(
         False, "--dry-run", help="Print what would be opened or closed; change nothing on GitHub."
     ),
@@ -35,11 +42,31 @@ def sync(
     """Open an issue for each flaky test that has none; close issues of tests that are stable."""
     from dataclasses import replace
 
+    from qasight.cli.cycle_pick import require_cycle
     from qasight.services import flaky_issues
     from qasight.services.github_issues import GitHubClient
 
-    name = cycle.strip()
+    name = require_cycle(cycle)
     config = flaky_issues.config_from_env()
+    client: flaky_issues.IssuesClient
+    if flaky_issues.tracker() == "jira":
+        from qasight.services.jira_issues import JiraClient, JiraSettingsError
+
+        try:
+            jira = JiraClient.from_env()
+        except JiraSettingsError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(code=int(EngineExitCode.INVALID_INPUT)) from None
+        _sync_and_report(
+            name,
+            client=jira,
+            config=config,
+            repository=jira.repository,
+            checkout=None,
+            new=new,
+            dry_run=dry_run,
+        )
+        return
     if repo:
         config = replace(config, repository=repo.strip())
     checkout, repository = flaky_issues.resolve_repository(name, config)
@@ -55,6 +82,29 @@ def sync(
         raise typer.Exit(code=int(EngineExitCode.INVALID_INPUT))
 
     client = GitHubClient(token=config.token, repository=repository, api_url=config.api_url)
+    _sync_and_report(
+        name,
+        client=client,
+        config=config,
+        repository=repository,
+        checkout=checkout,
+        new=new,
+        dry_run=dry_run,
+    )
+
+
+def _sync_and_report(
+    name: str,
+    *,
+    client: Any,
+    config: Any,
+    repository: str,
+    checkout: Path | None,
+    new: bool,
+    dry_run: bool,
+) -> None:
+    from qasight.services import flaky_issues
+
     result = flaky_issues.sync_cycle(
         cycle=name,
         client=client,
