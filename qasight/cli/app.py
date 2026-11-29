@@ -135,6 +135,7 @@ def _register_commands() -> None:
     from qasight.cli.commands import export_cmd as export_mod
     from qasight.cli.commands import export_site as export_site_mod
     from qasight.cli.commands import flaky as flaky_mod
+    from qasight.cli.commands import hardware as hardware_mod
     from qasight.cli.commands import help_cmd as help_mod
     from qasight.cli.commands import import_cmd as import_mod
     from qasight.cli.commands import ingest as ingest_mod
@@ -275,6 +276,31 @@ def _register_commands() -> None:
     )
 
     # More: listed by ``qasight help --all``; each works exactly as before.
+    _add(
+        hardware_mod.hardware,
+        CommandSpec(
+            "hardware",
+            "Pass rate, flaky tests and suspect machines per hardware, node, site or any "
+            "environment key.",
+            "More: understand",
+        ),
+    )
+    _add(
+        hardware_mod.matrix,
+        CommandSpec(
+            "matrix",
+            "Pass rate per release x hardware (or any two keys), with the cells never run.",
+            "More: understand",
+        ),
+    )
+    _add(
+        hardware_mod.perf,
+        CommandSpec(
+            "perf",
+            "Throughput, IOPS and latency per test against earlier releases on the same hardware.",
+            "More: understand",
+        ),
+    )
     _add(
         runs_mod.app,
         CommandSpec(

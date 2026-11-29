@@ -27,6 +27,7 @@ from qasight_api.models import (
     RunSettingsResponse,
     StageHealth,
 )
+from qasight_api.routes.hardware import where_filter
 from qasight_api.routes.triage import triage_item
 from qasight_api.security import read_config_path
 
@@ -34,9 +35,23 @@ router = APIRouter(prefix="/api/v1", tags=["history"])
 
 
 @router.get("/runs", response_model=RunListResponse)
-def list_runs(limit: int = Query(30, ge=1, le=500), cycle: str | None = None) -> RunListResponse:
-    """Recent runs, newest first; ``cycle`` keeps only that cycle's."""
-    sessions = list_run_sessions(limit=limit, cycle=cycle or None)
+def list_runs(
+    limit: int = Query(30, ge=1, le=500),
+    cycle: str | None = None,
+    where: str | None = Query(
+        None,
+        max_length=500,
+        description="Only runs that ran here (or have a test that did): "
+        "'hardware=gen4;node=node-07', commas for any of several values, * globs.",
+    ),
+) -> RunListResponse:
+    """Recent runs, newest first; ``cycle`` keeps only that cycle's, ``where`` only matching hardware."""
+    filters = where_filter(where)
+    sessions = (
+        list_run_sessions(limit=limit, cycle=cycle or None, where=filters)
+        if filters
+        else list_run_sessions(limit=limit, cycle=cycle or None)
+    )
     items = [
         RunListItem(
             run_id=s.run_id,

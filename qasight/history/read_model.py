@@ -6,6 +6,7 @@ works the same on SQLite, Postgres and MySQL and never touches SQL directly.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from qasight.history.report_links import local_report_links
@@ -69,9 +70,32 @@ def get_run_metadata(*, run_id: str) -> dict[str, Any] | None:
     return dict(record.metadata_ or {}) if record is not None else None
 
 
-def list_run_sessions(*, limit: int = 30, cycle: str | None = None) -> list[RunSessionView]:
-    """Recent runs with the report links available for each, optionally only ``cycle``'s."""
-    runs = list_cycle_runs(cycle, limit=max(1, limit)) if cycle else list_recent_runs(limit=limit)
+# Recent runs looked through when a ``where`` filter has to fill a page.
+WHERE_SCAN = 500
+
+
+def list_run_sessions(
+    *,
+    limit: int = 30,
+    cycle: str | None = None,
+    where: Mapping[str, Iterable[str]] | None = None,
+) -> list[RunSessionView]:
+    """Recent runs with the report links available for each, optionally only ``cycle``'s.
+
+    ``where`` (``{"hardware": ("gen4",)}``) keeps the runs that ran there, or that have
+    a test that did (``qasight/services/dimensions.py``); up to :data:`WHERE_SCAN` recent
+    runs are looked through to fill ``limit``.
+    """
+    if where:
+        from qasight.services.dimensions import run_matches
+
+        scan = max(WHERE_SCAN, limit)
+        pool = list_cycle_runs(cycle, limit=scan) if cycle else list_recent_runs(limit=scan)
+        runs = [r for r in pool if run_matches(r, where)][: max(1, limit)]
+    else:
+        runs = (
+            list_cycle_runs(cycle, limit=max(1, limit)) if cycle else list_recent_runs(limit=limit)
+        )
     return [
         RunSessionView(
             run_id=r.run_id,

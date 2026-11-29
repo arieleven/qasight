@@ -348,6 +348,13 @@ func TestEnvironmentAndRelease(t *testing.T) {
 	if got, _ := resolveEnvironment(nil, mapEnv(nil)); got != "" {
 		t.Errorf("outside CI: %q", got)
 	}
+	site := mapEnv(map[string]string{"TESTO_SITE": "tlv"})
+	if got, _ := resolveEnvironment([]string{"hardware=gen4"}, site); got != "hardware=gen4, site=tlv" {
+		t.Errorf("TESTO_SITE: %q", got)
+	}
+	if got, _ := resolveEnvironment([]string{"site=ams"}, site); got != "site=ams" {
+		t.Errorf("a named site wins over TESTO_SITE: %q", got)
+	}
 	tag := mapEnv(map[string]string{"GITHUB_ACTIONS": "true", "GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": "v2.3.0"})
 	if got, _ := resolveRelease("", tag); got != "v2.3.0" {
 		t.Errorf("CI tag: %q", got)

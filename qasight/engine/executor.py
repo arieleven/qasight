@@ -20,6 +20,7 @@ default, or in a throwaway container through the runner service
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import logging
 import os
 import shutil
@@ -281,7 +282,7 @@ def _run_resolved_stage(
         )
     try:
         with serve_cm:
-            return _run_process_stage(
+            result = _run_process_stage(
                 stage,
                 target_repo=target_repo,
                 adapter=adapter,
@@ -297,6 +298,9 @@ def _run_resolved_stage(
                 # plus the stage's key or what its workers need to lease their own.
                 testo_env={"TESTO_CYCLE": plan_name, "TESTO_STAGE": stage.name, **resource_env},
             )
+            if held is not None:
+                result = dataclasses.replace(result, resource=(held.lease.pool, held.id))
+            return result
     except ServeError as exc:
         _append_run_log(log_path, [f"[qasight] serve: {exc}"])
         now = time.time()

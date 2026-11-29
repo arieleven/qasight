@@ -146,6 +146,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/hardware": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Hardware
+         * @description Pass rate, failures, flaky tests and suspect values per hardware, node, site or other key.
+         */
+        get: operations["get_hardware_api_v1_analytics_hardware_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/issues": {
         parameters: {
             query?: never;
@@ -184,6 +204,66 @@ export interface paths {
          *     features first. See ``qasight/services/test_labels.py``.
          */
         get: operations["get_cycle_labels_api_v1_analytics_labels_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/matrix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Matrix
+         * @description Pass rate per rows x cols (release, branch, commit, cycle or any key), missing cells included.
+         */
+        get: operations["get_matrix_api_v1_analytics_matrix_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/perf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Perf
+         * @description Each performance number of a run (or release) against earlier releases on the same hardware.
+         */
+        get: operations["get_perf_api_v1_analytics_perf_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/perf/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Perf Series
+         * @description One test's metric over time, one line per value of ``by``: the curve per hardware.
+         */
+        get: operations["get_perf_series_api_v1_analytics_perf_series_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1080,7 +1160,7 @@ export interface paths {
         };
         /**
          * List Runs
-         * @description Recent runs, newest first; ``cycle`` keeps only that cycle's.
+         * @description Recent runs, newest first; ``cycle`` keeps only that cycle's, ``where`` only matching hardware.
          */
         get: operations["list_runs_api_v1_runs_get"];
         put?: never;
@@ -2102,6 +2182,19 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** CurvePointItem */
+        CurvePointItem: {
+            /** Day */
+            day: string;
+            /** Failed */
+            failed: number;
+            /** Pass Rate */
+            pass_rate: number | null;
+            /** Passed */
+            passed: number;
+            /** Value */
+            value: string;
+        };
         /** CycleDetailResponse */
         CycleDetailResponse: {
             /** Description */
@@ -2895,6 +2988,64 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HardwareResponse */
+        HardwareResponse: {
+            /** Curve */
+            curve: components["schemas"]["CurvePointItem"][];
+            /** Cycle */
+            cycle: string | null;
+            /** Key */
+            key: string;
+            /** Keys */
+            keys: string[];
+            /** Only Here */
+            only_here: components["schemas"]["OnlyHereItem"][];
+            /** Results Analyzed */
+            results_analyzed: number;
+            /** Runs Analyzed */
+            runs_analyzed: number;
+            /** Untagged */
+            untagged: number;
+            /** Values */
+            values: components["schemas"]["HardwareValueItem"][];
+            /** Where */
+            where: string;
+            /** Window */
+            window: number;
+        };
+        /** HardwareValueItem */
+        HardwareValueItem: {
+            /** Failed */
+            failed: number;
+            /** Failing Tests */
+            failing_tests: string[];
+            /** Flaky */
+            flaky: number;
+            /** Last Seen */
+            last_seen: number;
+            /** Others Fail Pct */
+            others_fail_pct: number | null;
+            /** Pass Rate */
+            pass_rate: number | null;
+            /** Passed */
+            passed: number;
+            /** Results */
+            results: number;
+            /** Runs */
+            runs: number;
+            /** Shared Fail Pct */
+            shared_fail_pct: number | null;
+            /** Skipped */
+            skipped: number;
+            /** Suspect */
+            suspect: boolean;
+            /** Suspect Reason */
+            suspect_reason: string;
+            /** Tests */
+            tests: number;
+            /** Value */
+            value: string;
+        };
         /** HealthFindingItem */
         HealthFindingItem: {
             /** Cycle */
@@ -3214,6 +3365,56 @@ export interface components {
             /** Trend */
             trend: components["schemas"]["ReportTrendPoint"][];
         };
+        /** MatrixCellItem */
+        MatrixCellItem: {
+            /** Col */
+            col: string;
+            /** Failed */
+            failed: number;
+            /** Latest At */
+            latest_at: number;
+            /** Pass Rate */
+            pass_rate: number | null;
+            /** Passed */
+            passed: number;
+            /** Row */
+            row: string;
+            /** Run Ids */
+            run_ids: string[];
+            /** Runs */
+            runs: number;
+            /** Skipped */
+            skipped: number;
+            /** State */
+            state: string;
+        };
+        /** MatrixResponse */
+        MatrixResponse: {
+            /** Cells */
+            cells: components["schemas"]["MatrixCellItem"][];
+            /** Cols */
+            cols: string[];
+            /** Cols By */
+            cols_by: string;
+            /** Cycle */
+            cycle: string | null;
+            /** Failing */
+            failing: number;
+            /** Keys */
+            keys: string[];
+            /** Missing */
+            missing: number;
+            /** Rows */
+            rows: string[];
+            /** Rows By */
+            rows_by: string;
+            /** Runs Analyzed */
+            runs_analyzed: number;
+            /** Where */
+            where: string;
+            /** Window */
+            window: number;
+        };
         /** NamedCycleTest */
         NamedCycleTest: {
             /** Cycle */
@@ -3222,6 +3423,27 @@ export interface components {
             detail: string;
             /** Name */
             name: string;
+        };
+        /** OnlyHereItem */
+        OnlyHereItem: {
+            /** Cycle */
+            cycle: string;
+            /** Failed Here */
+            failed_here: number;
+            /** Key */
+            key: string;
+            /** Message */
+            message: string;
+            /** Name */
+            name: string;
+            /** Passed Elsewhere */
+            passed_elsewhere: number;
+            /** Ran Elsewhere */
+            ran_elsewhere: number;
+            /** Ran Here */
+            ran_here: number;
+            /** Value */
+            value: string;
         };
         /** OwnerRow */
         OwnerRow: {
@@ -3295,6 +3517,92 @@ export interface components {
             unstable_timing: components["schemas"]["CountedTest"][];
             /** When Findings */
             when_findings: string[];
+        };
+        /** PerfItemModel */
+        PerfItemModel: {
+            /** Baseline */
+            baseline: number | null;
+            /** Better */
+            better: string;
+            /** Change Pct */
+            change_pct: number | null;
+            /** Cycle */
+            cycle: string;
+            /** Environment */
+            environment: string;
+            /** Key */
+            key: string;
+            /** Metric */
+            metric: string;
+            /** Name */
+            name: string;
+            /** Noise Pct */
+            noise_pct: number | null;
+            /** Points */
+            points: components["schemas"]["PerfPointItem"][];
+            /** Run Id */
+            run_id: string;
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: number;
+            /** Verdict */
+            verdict: string;
+        };
+        /** PerfPointItem */
+        PerfPointItem: {
+            /** Commit */
+            commit: string | null;
+            /** Created At */
+            created_at: number;
+            /** Release */
+            release: string | null;
+            /** Run Id */
+            run_id: string;
+            /** Value */
+            value: number;
+        };
+        /** PerfResponse */
+        PerfResponse: {
+            /** Cycle */
+            cycle: string;
+            /** Improvements */
+            improvements: number;
+            /** Items */
+            items: components["schemas"]["PerfItemModel"][];
+            /** Regressions */
+            regressions: number;
+            /** Release */
+            release: string | null;
+            /** Run Id */
+            run_id: string | null;
+            /** Runs Analyzed */
+            runs_analyzed: number;
+            /** Threshold Pct */
+            threshold_pct: number;
+            /** Where */
+            where: string;
+            /** Window */
+            window: number;
+        };
+        /** PerfSeriesResponse */
+        PerfSeriesResponse: {
+            /** Better */
+            better: string;
+            /** By */
+            by: string;
+            /** Cycle */
+            cycle: string;
+            /** Key */
+            key: string;
+            /** Lines */
+            lines: components["schemas"]["SeriesLineItem"][];
+            /** Metric */
+            metric: string;
+            /** Name */
+            name: string;
+            /** Unit */
+            unit: string;
         };
         /**
          * ProjectHealthResponse
@@ -4498,6 +4806,13 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** SeriesLineItem */
+        SeriesLineItem: {
+            /** Points */
+            points: components["schemas"]["PerfPointItem"][];
+            /** Value */
+            value: string;
+        };
         /** SignalCause */
         SignalCause: {
             /**
@@ -5078,6 +5393,43 @@ export interface operations {
             };
         };
     };
+    get_hardware_api_v1_analytics_hardware_get: {
+        parameters: {
+            query?: {
+                /** @description Dimension key (default: hardware). */
+                by?: string | null;
+                /** @description One cycle (default: all). */
+                cycle?: string | null;
+                window?: number;
+                /** @description Only results that ran here: 'hardware=gen4;node=node-07' (commas for any of several values, * globs). */
+                where?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HardwareResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_cycle_issues_api_v1_analytics_issues_get: {
         parameters: {
             query: {
@@ -5129,6 +5481,117 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CycleLabelsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_matrix_api_v1_analytics_matrix_get: {
+        parameters: {
+            query?: {
+                rows?: string;
+                cols?: string;
+                cycle?: string | null;
+                window?: number;
+                /** @description Column values every row must have: 'gen3,gen4,gen5'. */
+                expect?: string | null;
+                /** @description Only results that ran here: 'hardware=gen4;node=node-07' (commas for any of several values, * globs). */
+                where?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatrixResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_perf_api_v1_analytics_perf_get: {
+        parameters: {
+            query: {
+                cycle: string;
+                run_id?: string | null;
+                window?: number;
+                threshold?: number;
+                /** @description Only results that ran here: 'hardware=gen4;node=node-07' (commas for any of several values, * globs). */
+                where?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerfResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_perf_series_api_v1_analytics_perf_series_get: {
+        parameters: {
+            query: {
+                cycle: string;
+                key: string;
+                metric: string;
+                by?: string;
+                window?: number;
+                /** @description Only results that ran here: 'hardware=gen4;node=node-07' (commas for any of several values, * globs). */
+                where?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerfSeriesResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6575,6 +7038,8 @@ export interface operations {
             query?: {
                 limit?: number;
                 cycle?: string | null;
+                /** @description Only runs that ran here (or have a test that did): 'hardware=gen4;node=node-07', commas for any of several values, * globs. */
+                where?: string | null;
             };
             header?: never;
             path?: never;

@@ -24,7 +24,7 @@ snapshot once and stored), so this works on every database backend. The CLI (``q
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -102,8 +102,23 @@ def _outcomes(statuses: list[str]) -> list[str]:
 
 
 def observation(run: CompletedRunView, case: dict[str, Any]) -> dict[str, Any]:
-    """``case`` plus the run's branch, commit and environment, which :func:`classify` groups by."""
-    return {**case, "branch": run.branch, "commit": run.commit, "environment": run.environment}
+    """``case`` plus the run's branch, commit and environment, which :func:`classify` groups by.
+
+    The environment is what this one test ran on (:mod:`~qasight.services.dimensions`):
+    the run's, plus the node, cluster or leased key the test itself recorded. So a test
+    that always fails on ``node-07`` and passes elsewhere is not flaky.
+    """
+    return {**case, "branch": run.branch, "commit": run.commit, "environment": _test_env(run, case)}
+
+
+def _test_env(run: CompletedRunView, case: dict[str, Any]) -> str | None:
+    from qasight.services import dimensions
+
+    held = dimensions.stage_dims(run) if run.stage_health else {}
+    own = dimensions.case_dims(case) if case.get("labels") else {}
+    if not own and not held.get(str(case.get("stage") or "")):
+        return run.environment
+    return dimensions.canonical(dimensions.test_dims(run, case, stages=held)) or None
 
 
 def _lane(o: dict[str, Any]) -> str:
@@ -334,10 +349,20 @@ def _cycle_runs(cycle: str, *, limit: int | None = None) -> list[CompletedRunVie
     return list_cycle_runs(cycle) if limit is None else list_cycle_runs(cycle, limit=limit)
 
 
-def _report(cycle: str, runs: list[CompletedRunView], window: int) -> FlakyReport:
-    """Score the tests in ``runs`` (newest first, already cut to the window)."""
+def _report(
+    cycle: str,
+    runs: list[CompletedRunView],
+    window: int,
+    where: Mapping[str, Iterable[str]] | None = None,
+) -> FlakyReport:
+    """Score the tests in ``runs`` (newest first, already cut to the window).
+
+    ``where`` (``{"hardware": ("gen4",)}``) keeps only the results that ran there.
+    """
     # Oldest first, so flips are counted in order.
-    with_cases = [(run, rc) for run in reversed(runs) if (rc := _cases_for_run(run))]
+    with_cases = [
+        (run, rc) for run in reversed(runs) if (rc := _filtered(run, _cases_for_run(run), where))
+    ]
     per_test = observations_by_test(with_cases)
     analyzed = len(with_cases)
 
@@ -361,10 +386,37 @@ def _report(cycle: str, runs: list[CompletedRunView], window: int) -> FlakyRepor
     )
 
 
-def find_flaky_tests(*, cycle: str, window: int = DEFAULT_WINDOW) -> FlakyReport:
-    """Flaky tests across the last ``window`` runs of ``cycle``, most flips first."""
+def _filtered(
+    run: CompletedRunView,
+    cases: dict[str, dict[str, Any]],
+    where: Mapping[str, Iterable[str]] | None,
+) -> dict[str, dict[str, Any]]:
+    """``cases`` that ran where ``where`` says (all of them when it is empty)."""
+    if not where or not cases:
+        return cases
+    from qasight.services import dimensions
+
+    held = dimensions.stage_dims(run)
+    return {
+        key: case
+        for key, case in cases.items()
+        if dimensions.matches(dimensions.test_dims(run, case, stages=held), where)
+    }
+
+
+def find_flaky_tests(
+    *,
+    cycle: str,
+    window: int = DEFAULT_WINDOW,
+    where: Mapping[str, Iterable[str]] | None = None,
+) -> FlakyReport:
+    """Flaky tests across the last ``window`` runs of ``cycle``, most flips first.
+
+    ``where`` keeps only results that ran on matching hardware or environment
+    (:func:`qasight.services.dimensions.parse_where`).
+    """
     window = max(2, int(window))
-    return _report(cycle, _cycle_runs(cycle, limit=window), window)
+    return _report(cycle, _cycle_runs(cycle, limit=window), window, where)
 
 
 def newly_flaky_tests(

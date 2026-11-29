@@ -29,6 +29,12 @@ def flaky(
     new: bool = typer.Option(
         False, "--new", help="Only tests that the cycle's latest run made flaky."
     ),
+    where: list[str] | None = typer.Option(
+        None,
+        "--where",
+        help="Only results that ran here, KEY=VALUE (repeatable; commas for any of several, "
+        "* globs): --where hardware=gen4 --where node=node-07.",
+    ),
     as_json: bool = typer.Option(False, "--json", help="Print the report as JSON."),
     fail_on_flaky: bool = typer.Option(
         False,
@@ -52,12 +58,19 @@ def flaky(
     from rich.markup import escape
     from rich.table import Table
 
+    from qasight.cli.commands.hardware import _where
     from qasight.cli.cycle_pick import require_cycle
     from qasight.cli.ui.console import default_console
     from qasight.config.errors import ConfigError
     from qasight.services.flaky_service import find_flaky_tests, newly_flaky_tests
 
-    report = find_flaky_tests(cycle=require_cycle(cycle, config=config), window=window)
+    filters = _where(where)
+    picked = require_cycle(cycle, config=config)
+    report = (
+        find_flaky_tests(cycle=picked, window=window, where=filters)
+        if filters
+        else find_flaky_tests(cycle=picked, window=window)
+    )
     if new:
         report = replace(report, flaky=newly_flaky_tests(cycle=report.cycle, window=window))
     try:

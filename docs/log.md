@@ -312,3 +312,7 @@ New note [Stress Test - 2026-11-20](Specs%20&%20ADRs/Stress%20Test%20-%202026-11
 ## 2026-11-28: added Agent-Ready Failures and Evidence Checks
 
 New note [Agent-Ready Failures and Evidence Checks - 2026-11-28](Specs%20&%20ADRs/Agent-Ready%20Failures%20and%20Evidence%20Checks%20-%202026-11-28.md): failure briefs, MCP drill-down, evidence checks and `expect:`, triage skills, flaky categories, CTRF, `--repeat-new`, issue reopen and Jira. Linked from the Specs README and the docs site menu.
+
+## 2026-11-29: added Hardware Views
+
+New note [Hardware Views - 2026-11-29](Specs%20&%20ADRs/Hardware%20Views%20-%202026-11-29.md): hardware, node and site as result metadata, `--where`, flaky per machine, `qasight hardware`, `matrix` and `perf`, fio import, `TESTO_SITE`. Linked from the Specs README and the docs site menu.

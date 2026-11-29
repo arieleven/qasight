@@ -237,6 +237,10 @@ No Python on the CI image? [`qasight-upload`](Upload%20Without%20Python.md) is o
 
 The upload carries the job's CI provenance (provider, pipeline, job, commit, branch and repository for GitHub Actions, GitLab CI, Buildkite, CircleCI, Jenkins and Azure Pipelines). The step exits `1` when a test failed, like the test step itself, and `3` when the server can't be reached or refuses the token. Use the same `--cycle` name for the same suite every time; that name is what Compare, trends and `qasight flaky` group by.
 
+### Labs on several sites
+
+Labs in several sites or countries report to one server; each run says where it ran. Set `TESTO_SITE=tlv` (or `--env site=tlv`) on each site's CI runners, and `--env hardware=gen4` for what it tested on. Runs never collide: every run gets its own id, whichever site sends it. Then [`qasight hardware --by site`](../CLI%20Commands/Command%20Reference.md#qasight-hardware), `qasight matrix --cols site` and `--where site=tlv` compare and filter the sites.
+
 ## Live results
 
 `pytest --qasight-server URL` (or `TESTO_SERVER_URL`) sends each test's result to the server as it finishes, so the dashboard shows the session under **Running now** while it runs: how many of the collected tests are done, the counts, the last test and the first failures with their last lines. When the session ends the report is uploaded as usual and becomes a run; the live entry stays two minutes, then goes. Under pytest-xdist the total isn't known, so only the count shows.

@@ -223,7 +223,8 @@ func canonicalEnv(m map[string]string) string {
 	return strings.Join(parts, ", ")
 }
 
-// resolveEnvironment: TESTO_ENV with --env flags merged over it (flags win), else the CI runner's OS.
+// resolveEnvironment: TESTO_ENV with --env flags merged over it (flags win), else the CI
+// runner's OS; TESTO_SITE adds site= to either (run_environment.with_site).
 func resolveEnvironment(flags []string, e env) (string, error) {
 	fromFlags, err := envPairs(flags, true)
 	if err != nil {
@@ -233,13 +234,18 @@ func resolveEnvironment(flags []string, e env) (string, error) {
 	for k, v := range fromFlags {
 		merged[k] = v
 	}
-	if s := canonicalEnv(merged); s != "" {
-		return s, nil
+	if len(merged) == 0 {
+		if osName := ciOS(e); osName != "" {
+			merged["os"] = osName
+		}
 	}
-	if osName := ciOS(e); osName != "" {
-		return canonicalEnv(map[string]string{"os": osName}), nil
+	// TESTO_SITE adds site=<it> unless a site is already named (labs on several sites).
+	if site := cleanEnvValue(e("TESTO_SITE")); site != "" {
+		if _, named := merged["site"]; !named {
+			merged["site"] = site
+		}
 	}
-	return "", nil
+	return canonicalEnv(merged), nil
 }
 
 // --- release -------------------------------------------------------------------------

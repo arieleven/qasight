@@ -42,6 +42,9 @@ class StageResult:
     # (qasight/engine/crash_signatures.py): "stack_overflow" | "crash", and the evidence line.
     crash_kind: str | None = None
     crash_detail: str | None = None
+    # The resource key the stage held (``resources: {per: stage}``): ``(pool, item)``.
+    # Its tests are counted as having run there (qasight/services/dimensions.py).
+    resource: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)
