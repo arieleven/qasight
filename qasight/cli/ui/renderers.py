@@ -119,13 +119,20 @@ class CIRenderer:
         self._defer_finish = defer_finish
         self._pending_finish: dict[str, object] | None = None
 
-    def finish(self, *, news: Mapping[str, object] | None = None) -> None:
-        """Emit the held ``plan_finished`` line (with ``news`` when given); no-op otherwise."""
+    def finish(
+        self,
+        *,
+        news: Mapping[str, object] | None = None,
+        expectations: Mapping[str, object] | None = None,
+    ) -> None:
+        """Emit the held ``plan_finished`` line (with ``news`` and ``expectations`` when given)."""
         payload, self._pending_finish = self._pending_finish, None
         if payload is None:
             return
         if news is not None:
             payload["news"] = dict(news)
+        if expectations is not None:
+            payload["expectations"] = dict(expectations)
         emit_ndjson(payload)
 
     def handle(self, event: EngineEvent) -> None:

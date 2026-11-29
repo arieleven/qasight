@@ -88,3 +88,19 @@ def test_a_broken_config_file_is_left_alone(project: Path) -> None:
 def test_an_unknown_client_is_exit_2(project: Path) -> None:
     result = CliRunner().invoke(app, ["mcp", "install", "--dir", str(project), "--client", "emacs"])
     assert result.exit_code == 2
+
+
+def test_install_adds_skills_for_claude_code_and_keeps_edited_ones(tmp_path: Path) -> None:
+    from qasight.services.mcp_install import SKILLS, install_skills
+
+    first = install_skills(tmp_path)
+    assert [r.status for r in first] == ["added"] * len(SKILLS)
+    text = (tmp_path / ".claude" / "skills" / "qasight-why-ci-red" / "SKILL.md").read_text()
+    assert text.startswith("---\nname: qasight-why-ci-red\n")
+    assert "never raise a timeout" in text.lower()
+    assert [r.status for r in install_skills(tmp_path)] == ["same"] * len(SKILLS)
+    edited = tmp_path / ".claude" / "skills" / "qasight-triage-flaky" / "SKILL.md"
+    edited.write_text("mine", encoding="utf-8")
+    statuses = {r.path.parent.name: r.status for r in install_skills(tmp_path)}
+    assert statuses["qasight-triage-flaky"] == "kept"
+    assert edited.read_text(encoding="utf-8") == "mine"

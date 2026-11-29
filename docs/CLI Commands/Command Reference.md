@@ -2,7 +2,7 @@
 type: reference
 status: current
 created: 2026-06-25
-updated: 2026-11-20
+updated: 2026-11-28
 ---
 
 # Command Reference
@@ -68,6 +68,13 @@ qasight run --cycle sample-pytests --workers 8 --force
 | `--release NAME` | `$TESTO_RELEASE` | The release the run tests (`2.3`, `v2.3.0-rc1`): letters, digits, `.`, `-`, `+` and `_`, up to 60. Stored with the run; the Releases page (`GET /api/v1/releases`) groups runs by it. Another character is exit `2`. A CI job that builds a git tag uses the tag when neither is set |
 | `--test NAME`, `-t` | | Run only this test (repeatable): its name, full name or pytest node id. pytest stages get the node ids (or `-k` when the stage already names a path), Playwright `--grep ... --pass-with-no-tests`, Behave and BehaveX `--name`; every stage also gets Allure's test plan file in `ALLURE_TESTPLAN_PATH` (read by Allure's own adapters) and the names in `TESTO_SELECTED_TESTS`. A pytest stage that holds none of them counts as passed. The run records `selected_tests` and `selected_from`. Not with `--cycle all` (exit `2`) |
 | `--rerun-failed RUN_ID` | | Run only the tests that failed in that recorded run, each in the stage it failed in; stages with none are skipped. A run that doesn't exist or has no failures is exit `2`. The run page's "Run these tests again" link does the same through `POST /api/v1/cycles/{cycle}/executions` with `rerun_failed` (or `tests`) |
+| `--repeat-new N` | | After the run, run each test its baseline (a PR's target branch, else the run before on the branch) didn't have N more times (1-20, at most 50 tests), each as a recorded run on the same commit, and exit `1` if any of them fails once. The terminal lists unstable tests; `--ci` adds a `repeat_new` event (`tests`, `unstable`, `run_ids`). Same-commit failures also make the test flaky in the history. One cycle only, not with `-- COMMAND` or `--no-persist` (exit `2`) |
+| `--expect-test NAME` | | This test must have run, not skipped (repeatable; name, full name or a part of either). See [Did the right tests run?](#did-the-right-tests-run) |
+| `--expect-min-tests N` | | At least N tests ran (skipped ones don't count) |
+| `--expect-pass-rate PCT` | | At least PCT percent of the tests that ran passed (0-100) |
+| `--expect-max-failures N` | | At most N tests failed or broke |
+| `--expect-no-new-failures` | | No test fails that passed on the run's baseline (a PR's target branch, else the run before) |
+| `--expect-max-duration S` | | The run took at most S seconds |
 
 > [!warning] Roadmap flags — not implemented yet
 > `--tag`, `--fail-fast`, `--dry-run` and `--reporter` were previously listed here but are **not present in `qasight/cli/commands/run.py`**. The API layer already accepts `fail_fast` and `reporter_override` on `POST /api/v1/cycles/{cycle}/executions` (surfaced in the React Run panel); the CLI flags remain roadmap items. (Doc corrected 2026-07-04 during the Phase 5 UI redesign.)
@@ -124,9 +131,35 @@ Details: qasight summary · qasight flaky · qasight ui
 
 **`--ci`:** One NDJSON object per line (`plan_started`, `stage_started`, `stage_finished`, `plan_finished`, etc.), no Rich styling. `plan_finished` is last and carries `news`.
 
+### Did the right tests run?
+
+A green exit code proves little when no test ran or the wrong ones did. After every recorded run (`qasight run`, `qasight run -- COMMAND`, `qasight ingest`) QASight checks:
+
+- **Warnings**, always on, never changing the exit code: no tests ran, all were skipped, more than half were skipped, or a test file changed on this branch (against the PR's target, else `origin/main`; `QASIGHT_EXPECT_CHANGED=0` turns this one off) and no test from it ran.
+- **Rules**, off unless asked for: the `--expect-*` flags above, added to the cycle's [`expect:`](#expect-in-qasightyaml) section. A broken rule turns exit `0` into `1`. They mirror Allure 3's quality gate (`minTestsCount`, `successRate`, `maxFailures`, `maxDuration`).
+
+The terminal prints `Warning` and `Expectation` lines after what's new; `--ci` puts `expectations` (`ok`, `warnings`, `failed`, `rules`, each check a `code` and `message`) on `plan_finished`. With `ingest --server` the checks don't run. Design: [Agent-Ready Failures and Evidence Checks - 2026-11-28](../Specs%20&%20ADRs/Agent-Ready%20Failures%20and%20Evidence%20Checks%20-%202026-11-28.md).
+
+#### `expect:` in qasight.yaml
+
+```yaml
+cycles:
+  unit:
+    stages: [...]
+    expect:
+      tests: [test_checkout]   # must have run
+      min_tests: 100
+      pass_rate: 98            # percent of the tests that ran
+      max_failures: 0
+      no_new_failures: true
+      max_duration_s: 600
+```
+
+Every key is optional; an unknown key or a wrong type is a config error (exit `2`).
+
 ### Exit codes
 
-See [Architecture Overview § Exit code contract](../Architecture/Architecture%20Overview.md#exit-code-contract). `qasight run` returns the engine exit code directly.
+See [Architecture Overview § Exit code contract](../Architecture/Architecture%20Overview.md#exit-code-contract). `qasight run` returns the engine exit code directly, except that a broken `--expect-*` or `expect:` rule makes a passing run exit `1`, and so does an unstable test under `--repeat-new`.
 
 ---
 
@@ -168,6 +201,7 @@ qasight ingest --from-gitlab --gitlab-url https://gitlab.example.local --project
 | `--runs N` | `20` | With `--from-github` or `--from-gitlab`: how many recent completed runs or finished pipelines to read |
 | `--workflow` | all | With `--from-github`: only this workflow (name or file name) |
 | `--branch` | all | With `--from-github` or `--from-gitlab`: only runs or pipelines on this branch |
+| `--expect-*` | off | The same rules as [`qasight run`](#did-the-right-tests-run): `--expect-test`, `--expect-min-tests`, `--expect-pass-rate`, `--expect-max-failures`, `--expect-no-new-failures`, `--expect-max-duration`. Not checked with `--server` |
 
 **History from day one.** Flaky detection, "got slower" and the trends need runs to compare. `qasight ingest --from-github` lists the repository's recent completed workflow runs with the [GitHub CLI](https://cli.github.com) (`gh auth login` first; it handles tokens and GitHub Enterprise), downloads each run's artifacts, finds the result files in them by content and records each run as one run of the cycle, with its commit, branch and CI run id, dated when it ran. A run without artifacts or result files is skipped and counted; a run already recorded (same CI run id) is skipped, so running it again adds only what is new. Exit `2` when `gh` is missing or can't list the runs, otherwise `0`. Code: `qasight/services/github_backfill.py`.
 
@@ -188,6 +222,7 @@ Files it reads, with the command that writes each one (no extra package needed e
 | Go | `go test -json ./... > go-test.json` | `go test -json`: subtests, build failures as broken |
 | Rust | `cargo nextest run --profile ci` with JUnit output configured | JUnit XML |
 | PHPUnit, Pest | `--log-junit junit.xml` | JUnit XML |
+| Any runner with a [CTRF](https://ctrf.io) reporter (Jest, Playwright, Cypress, Vitest, pytest, Go, .NET Microsoft Testing Platform, ...) | its CTRF reporter, e.g. `ctrf-report.json` | CTRF JSON: suites, tags, messages and traces, `flaky: true` kept as passed on retry, `pending` and `skipped` as skipped, `other` as broken |
 | RSpec | `rspec --format progress --format json --out rspec.json` | RSpec JSON: failure class and backtrace, pending examples as skipped, load errors as broken |
 | Minitest | `minitest-reporters` | JUnit XML |
 | XCTest, Swift Testing (Xcode 16+) | `xcrun xcresulttool get test-results tests --path Tests.xcresult > xcresult.json` after `xcodebuild test -resultBundlePath Tests.xcresult` | `xcresulttool` JSON: failure messages, retries flagged flaky |
@@ -363,6 +398,16 @@ qasight runs show 3f9a --json
 qasight runs delete 3f9a 77c1 --yes
 ```
 
+```bash
+qasight runs failure test_total                 # the latest run's failure brief
+qasight runs failure "tests/test_cart.py::test_total" --run 3f9a --raw
+qasight runs log --grep "ECONNREFUSED" -C 3     # search the latest run's logs
+qasight runs log --from -200                    # the last 200 lines
+qasight runs log --test test_total --from 1 --to 80
+```
+
+`failure TEST [--run RUN] [--raw] [--max-chars N]`: one failing test's brief, made by rules with no AI call: the error (the message plus the trace's exception and `Caused by:` lines, repeats collapsed), the stack frames as `path:line in function` with library frames (site-packages, node_modules, the JDK, the Go runtime, the test runner) folded into one line except the boundary frame, a few source lines around the raise in the innermost project frame, and the log's head, first error and tail (identical lines in a row as one line plus `[x N]`), with run, stage, exit code, branch, commit and environment, a failure-group id (`fg-...`, shared by failures whose first error line matches once numbers, ids and quoted values are blanked), and how to get the raw data. `--raw` adds the whole message, trace and the logs' tails. `log [--run RUN] [--test T] [--log NAME] [--grep RE [-C N]] [--from N] [--to M]`: the run's logs (each stage's `run.log`, the test's captured output, else the tail kept on the run record): matching lines with context, or a range (negative counts from the end; default the last 100; at most 400). Both take `--json` and exit `2` for an unknown run or test, or a run with no logs. Design: [Agent-Ready Failures and Evidence Checks - 2026-11-28](../Specs%20&%20ADRs/Agent-Ready%20Failures%20and%20Evidence%20Checks%20-%202026-11-28.md).
+
 `list`: Run, Cycle, Outcome, Tests, Failed, When, Branch. `show RUN` (default `latest`, `--cycle` for a cycle's latest): the run's what's-new block and a command to rerun its failures; `--json` is `get_run` plus `news`. `delete RUNS... [--yes] [--dry-run]`: the same as `qasight clean --history --run`. Ids take their first characters (unique among the last 500 runs). Exit `2` for an unknown id.
 
 ---
@@ -388,7 +433,7 @@ qasight flaky --cycle nightly --new --json     # only tests the latest run made 
 | `--quarantine` | off | Quarantine every flaky test found (this machine's list, or the team server's with `TESTO_SERVER_URL`), the same as `qasight quarantine add` per test |
 | `--config` | discovery | `qasight.yaml` whose `quarantine:` rules mark tests; without a config found, nothing is marked. Exit `2` if the given file is missing or invalid |
 
-A test is flaky when, within the window, it passed on a retry inside one run, passed and failed on the same commit, or both passed and failed with its outcome changing at least twice on one branch (skipped runs are ignored; runs that recorded no branch count as one branch). The Why column (`"reasons"` in `--json`) says which. One change is a regression or a fix, which `qasight summary` shows. A test that failed each of its last 3 runs is listed under "Broken, not flaky" (`"broken"` in `--json`) instead, and `--fail-on-flaky` ignores it; see [Better Flaky Signal - 2026-11-01](../Specs%20&%20ADRs/Better%20Flaky%20Signal%20-%202026-11-01.md). Exit `2` when fewer than two runs with per-test results exist. Reads run-history records (`run_id`s) and each run's artifact snapshot, the same data as `GET /api/v1/analytics/flaky?cycle=<name>` and the Flaky tests card on the cycle page. See [Open Source Features - 2026-10-19](../Specs%20&%20ADRs/Open%20Source%20Features%20-%202026-10-19.md).
+A test is flaky when, within the window, it passed on a retry inside one run, passed and failed on the same commit, or both passed and failed with its outcome changing at least twice on one branch (skipped runs are ignored; runs that recorded no branch count as one branch). The Why column (`"reasons"` in `--json`) says which, and a "Likely" line names a root-cause category when the failure messages or timings point one way (`"category"` and `"category_evidence"` in `--json`: `timeout`, `async_wait`, `network`, `concurrency`, `order_dependency`, `randomness`, `time`, `resource`, `environment`; failed runs 3x slower than passing ones count as `timeout`). The cycle page's Flaky tests card shows it too. One change is a regression or a fix, which `qasight summary` shows. A test that failed each of its last 3 runs is listed under "Broken, not flaky" (`"broken"` in `--json`) instead, and `--fail-on-flaky` ignores it; see [Better Flaky Signal - 2026-11-01](../Specs%20&%20ADRs/Better%20Flaky%20Signal%20-%202026-11-01.md). Exit `2` when fewer than two runs with per-test results exist. Reads run-history records (`run_id`s) and each run's artifact snapshot, the same data as `GET /api/v1/analytics/flaky?cycle=<name>` and the Flaky tests card on the cycle page. See [Open Source Features - 2026-10-19](../Specs%20&%20ADRs/Open%20Source%20Features%20-%202026-10-19.md).
 
 The table's Quarantined column (and `"quarantined"` in `--json`) shows which flaky tests match the cycle's [`quarantine:` rules](../Testing%20Workflows/QA%20Strategies.md#defining-work-in-qasightyaml) or the list kept in this machine's run history ([`qasight quarantine`](#qasight-quarantine)). For the others it prints a `qasight flaky --cycle <cycle> --quarantine` line (or `qasight quarantine add --cycle <cycle> "<name>"` per test), which needs no config file, and the `quarantine:` snippet for those who keep the list in `qasight.yaml`. A quarantined test's failures don't fail `qasight run`, `qasight ingest` or `pytest --qasight`; see [Flaky Test Quarantine - 2026-10-22](../Specs%20&%20ADRs/Flaky%20Test%20Quarantine%20-%202026-10-22.md) and [Quarantine From the UI - 2026-11-01](../Specs%20&%20ADRs/Quarantine%20From%20the%20UI%20-%202026-11-01.md).
 
@@ -468,7 +513,7 @@ Add it to the agent's MCP config. Claude Code: `claude mcp add qasight -- qasigh
 }
 ```
 
-Or let `qasight mcp install` write it: in the project folder, `qasight mcp install` adds the block to `.mcp.json` (Claude Code), `--client cursor` to `.cursor/mcp.json`, `--client vscode` to `.vscode/mcp.json` (under `servers`, `"type": "stdio"`) and `--client claude-desktop` to Claude Desktop's own `claude_desktop_config.json`. Project files name `qasight` and the config relative to the project, so they can be committed; Claude Desktop's gets absolute paths. Other servers in the file are kept, an older `qasight` entry is replaced, `--allow-writes` passes through, and a file that isn't a JSON object is left alone (exit `2`).
+Or let `qasight mcp install` write it: in the project folder, `qasight mcp install` adds the block to `.mcp.json` (Claude Code), `--client cursor` to `.cursor/mcp.json`, `--client vscode` to `.vscode/mcp.json` (under `servers`, `"type": "stdio"`) and `--client claude-desktop` to Claude Desktop's own `claude_desktop_config.json`. Project files name `qasight` and the config relative to the project, so they can be committed; Claude Desktop's gets absolute paths. Other servers in the file are kept, an older `qasight` entry is replaced, `--allow-writes` passes through, and a file that isn't a JSON object is left alone (exit `2`). For Claude Code it also adds two skills, `.claude/skills/qasight-why-ci-red/SKILL.md` (label each failure new regression, flaky, known cause or infrastructure, with the rerun command) and `.claude/skills/qasight-triage-flaky/SKILL.md` (history, category, errors; fix, quarantine or escalate). Both tell the agent to fix the root cause and never raise a timeout, add a retry or loosen an assertion. An existing skill file is kept; `--no-skills` skips them.
 
 Use the full path to `qasight` (e.g. `.venv/bin/testo`) when it isn't on the agent's `PATH`, and set `DATABASE_URL` under `"env"` for a Postgres history.
 
@@ -477,14 +522,18 @@ Use the full path to `qasight` (e.g. `.venv/bin/testo`) when it isn't on the age
 | `list_cycles()` | Every recorded cycle with its latest run's outcome and counts, and configured cycles never run |
 | `list_runs(cycle=None, limit=20)` | Recent runs, newest first (limit 1 to 100) |
 | `get_run(run_id)` | One run: counts, stages, failing tests (new breakages first), same-cause groups, rerun commands |
-| `failing_tests(cycle)` | The latest run's failing tests: first line of the message, failing since, new or flaky, marked cause, rerun commands |
+| `failing_tests(cycle)` | The latest run's failing tests: first line of the message, failure-group id, failing since, new or flaky, marked cause, rerun commands, and `briefs` for the first failure of up to 3 distinct causes |
 | `flaky_tests(cycle, window=20)` | Flaky tests in the last runs with why (passed on retry, mixed results on one commit, flips on one branch), a `PFPF` history and whether they're quarantined; tests failing each of their last 3 runs come back as `broken` |
 | `test_history(cycle, test)` | One test (name, full name or key; a partial name that matches one test) in each of the last 20 runs |
 | `compare_runs(baseline_id, current_id)` | Count and timing deltas, then per-test regressions, fixes, added and removed tests, regressions first |
+| `get_failure(run_id, test, raw=False)` | One failing test's brief (see [`qasight runs failure`](#qasight-runs)); `raw=true` adds the whole message, trace and log tails |
+| `get_failure_group(group_id, cycle=None, runs=20)` | Every failing test with that group id in the last runs: which tests, which runs |
+| `search_log(run_id, pattern, test=None, log=None, context=2)` | Lines matching a case-insensitive regular expression in the run's logs, with context (at most 50) |
+| `log_range(run_id, start=1, end=None, test=None, log=None)` | Lines of one log (negative counts from the end; at most 400) |
 | `project_health(cycle=None)` | The [project health](../Specs%20&%20ADRs/Project%20Health%20-%202026-10-26.md) score, grade, signals, per-cycle health and top findings |
 | `mark_failure_cause(cycle, message, cause, note="")` | `--allow-writes` only. Marks why failures with this message happen in the cycle (`product_bug`, `test_bug`, `environment`, `flaky`, `other`), as the run page does; later failures like it inherit the cause |
 
-Answers are compact: messages are cut to their first line (300 characters), lists to 50 entries, and logs and traces are never returned. A bad argument or an unknown run, cycle or test comes back as a tool error the agent can read. The server reads the local history only; to ask a [team server](../Processes%20&%20Guides/Team%20Server.md), run `qasight mcp` where its database is reachable (`DATABASE_URL`). Exit `2` when the `[mcp]` extra is missing (`The MCP server needs the mcp extra: pip install 'qasight[mcp]'`) or `--config` doesn't exist.
+Answers are compact, brief first and raw on demand: lists carry each failure's first line (300 characters) and group id, up to 50 entries; briefs are capped (1,500 characters inline, 4,000 from `get_failure`); whole traces and logs come only from `get_failure(raw=true)`, `search_log` and `log_range`, redacted like every log. A bad argument or an unknown run, cycle or test comes back as a tool error the agent can read. The server reads the local history only; to ask a [team server](../Processes%20&%20Guides/Team%20Server.md), run `qasight mcp` where its database is reachable (`DATABASE_URL`). Exit `2` when the `[mcp]` extra is missing (`The MCP server needs the mcp extra: pip install 'qasight[mcp]'`) or `--config` doesn't exist.
 
 ---
 
@@ -626,6 +675,8 @@ qasight export -o badge.svg --cycle web              # = qasight badge
 qasight export -o summary.md                         # = qasight report markdown
 ```
 
+`qasight export ctrf [--cycle C] [--run ID] [-o file]` writes one run (default: the latest, of `--cycle` when given) as a [CTRF](https://ctrf.io) report: every test with its status (`broken` as `failed`, the original in `rawStatus`), duration and suite, failures with their whole message and trace, and the run's branch, commit and environment. Stdout without `-o`.
+
 `site`, `badge`, `markdown` and `annotations` run [`export-site`](#qasight-export-site), [`badge`](#qasight-badge), `report markdown` and `report annotations` with `--out`, the first `--cycle` and any other option given (`--base-path`, `--format json`, ...). Without a format, `--out` decides: a folder or a name with no extension is `site`; `.svg` is `badge`, `.md` is `markdown`.
 
 | Flag | Default | Meaning |
@@ -643,7 +694,7 @@ qasight export -o summary.md                         # = qasight report markdown
 
 ## `qasight issues sync`
 
-Open one GitHub issue for each flaky test of a cycle, assigned to its CODEOWNERS when asked, and close it once the test is stable. The same pass runs on its own after every recorded run (`qasight run`, `qasight ingest`, the team server's ingest and runs) when `TESTO_ISSUES=github` is set; this command runs it now and prints what it did.
+Open one GitHub (or Jira) issue for each flaky test of a cycle, assigned to its CODEOWNERS when asked, close it once the test is stable, and reopen it if the test flips again. The same pass runs on its own after every recorded run (`qasight run`, `qasight ingest`, the team server's ingest and runs) when `TESTO_ISSUES=github` (or `jira`) is set; this command runs it now and prints what it did.
 
 ```bash
 export TESTO_GITHUB_TOKEN=...              # from a secret, never on the command line
@@ -661,6 +712,8 @@ qasight issues sync --cycle nightly --new --repo acme/shop
 
 - **Open.** Title `Flaky test: <name> (<cycle>)`, labels `TESTO_ISSUES_LABELS` (default `flaky-test`). The body has the pass/fail counts and flip history, the last failure message in a code block, the CODEOWNERS owners, a link to the test's page when `TESTO_UI_URL` is set, and a hidden `<!-- testo-flaky:<cycle>:<test key> -->` marker. A test with an open issue that has its marker, or the same title (issues the GitHub Action's `flaky-issues` opened), gets no second one. At most 5 issues are opened per pass; the rest wait for the next one. With `TESTO_ISSUES_ASSIGN=1` CODEOWNERS `@user` owners are assigned (teams and emails can't be); if GitHub rejects an assignee the issue is opened unassigned.
 - **Close.** An open issue with the cycle's marker is commented on and closed as completed when its test is no longer flaky in the last 20 runs and passed each of its last `TESTO_ISSUES_CLOSE_AFTER` runs (default `10`). Issues without the marker are never touched.
+- **Reopen.** A test that turns flaky again whose closed issue (among the 200 most recently updated with the labels) has its marker gets that issue reopened with a comment, not a new one. It counts toward the 5 per pass.
+- **Jira.** With `TESTO_ISSUES=jira` the same pass files issues in Jira: `JIRA_URL`, `JIRA_PROJECT`, and `JIRA_EMAIL` + `JIRA_API_TOKEN` (Cloud) or `JIRA_TOKEN` (Server / Data Center personal access token); `JIRA_ISSUE_TYPE` (default `Bug`). Issues are found by label and the marker in the description; closing and reopening move the issue to a status in Jira's "done" or "to do" category. `--repo` doesn't apply. Code: `qasight/services/jira_issues.py`.
 
 Exit `0` when the pass ran, `2` with no repository or (without `--dry-run`) no token, `3` when GitHub refused a request or couldn't be reached. After a run the pass is best-effort: an error is one `qasight issues:` warning line on stderr and never changes the run's exit code. The token needs `issues: write` ([CI-CD Pipeline Setup](../Processes%20&%20Guides/CI-CD%20Pipeline%20Setup.md#github-action)). Design: [Flaky Test Issues - 2026-11-01](../Specs%20&%20ADRs/Flaky%20Test%20Issues%20-%202026-11-01.md).
 

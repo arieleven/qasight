@@ -586,6 +586,8 @@ def looks_like_results(path: Path) -> bool:
             '"numTotalTests"' in text  # Jest / Vitest
             or ('"examples"' in text and '"full_description"' in text)  # RSpec
             or ('"suites"' in text and '"config"' in text)  # Playwright
+            or ('"reportFormat"' in text and "CTRF" in text)  # CTRF
+            or ('"results"' in text and '"tool"' in text and '"tests"' in text)  # older CTRF
         )
     return False
 

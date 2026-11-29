@@ -118,6 +118,29 @@ class GitHubClient:
         out = self._request("POST", "/issues", payload)
         return out if isinstance(out, dict) else {}
 
+    def list_closed_issues(self, *, labels: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+        """Recently closed issues (newest first, pull requests left out); up to 200."""
+        found: list[dict[str, Any]] = []
+        query: dict[str, str | int] = {
+            "state": "closed",
+            "per_page": _PER_PAGE,
+            "sort": "updated",
+            "direction": "desc",
+        }
+        if labels:
+            query["labels"] = ",".join(labels)
+        for page in range(1, 3):
+            batch = self._request("GET", f"/issues?{urlencode({**query, 'page': page})}")
+            if not isinstance(batch, list):
+                break
+            found += [i for i in batch if isinstance(i, dict) and "pull_request" not in i]
+            if len(batch) < _PER_PAGE:
+                break
+        return found
+
+    def reopen(self, number: int) -> None:
+        self._request("PATCH", f"/issues/{quote(str(number))}", {"state": "open"})
+
     def comment(self, number: int, body: str) -> None:
         self._request("POST", f"/issues/{quote(str(number))}/comments", {"body": body})
 

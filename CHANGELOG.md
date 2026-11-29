@@ -9,6 +9,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [Unreleased]
 
 ### Added
+- Failure briefs for agents: `qasight runs failure TEST` (and MCP `get_failure`) gives one failure's error, stack frames with library frames folded, the source at the raise and the log's head, first error and tail, made by rules with no AI call; `--raw` for everything. Run JSON (`plan_finished.news.briefs`) and MCP `failing_tests` carry briefs and a failure-group id. The AI summary prompt keeps the log's error and tail instead of its first characters
+- MCP tools `get_failure`, `get_failure_group`, `search_log` and `log_range`, and `qasight runs log --grep / --from / --to`
+- "Did the right tests run?": every run warns when no tests ran, all or most were skipped, or a changed test file had no test in the run; `--expect-test`, `--expect-min-tests`, `--expect-pass-rate`, `--expect-max-failures`, `--expect-no-new-failures`, `--expect-max-duration` on `run` and `ingest`, and `expect:` per cycle in `qasight.yaml`, make a passing run exit 1 when broken
+- `qasight run --repeat-new N` runs the tests a change adds N more times and exits 1 if any fails once
+- `qasight mcp install` adds "why is CI red" and "triage this flaky test" skills for Claude Code
+- Flaky tests get a likely root-cause category (timeout, network, concurrency, ...) in `qasight flaky`, MCP and the cycle page
+- CTRF reports are read by `qasight ingest`, and `qasight export ctrf` writes a run as CTRF
+- Flaky-test issues reopen when a test flips again, and `TESTO_ISSUES=jira` files them in Jira
+- Closed networks, same day: the offline bundle has `quickstart.sh` and `site.env.example`. Fill `site.env` before you go in, then one command checks the GitLab token and test reports (`--check`), installs, starts the team server, records past pipelines with `ingest --from-gitlab` and schedules it every 15 minutes, with no change to any job
 - Monorepos on GitLab: `ci/gitlab/qasight-every-job.gitlab-ci.yml`, one include that records every job's test results on the team server (also in the offline bundle)
 - `qasight init --scan` finds Behave and BehaveX suites
 - `qasight ingest --from-gitlab` records GitLab pipelines' test reports through GitLab's API: each job a cycle, dated when it ran, child pipelines included, already-recorded pipelines skipped; no change to jobs that declare `artifacts: reports: junit:`
@@ -35,6 +44,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - UI: one Settings entry with Project, AI and Resources tabs; the Overview's Test health score opens in place with what drives it, what to fix and each cycle's score
 
 ### Fixed
+- The Closed Network Install guide and `install.sh` showed `qasight server init <folder>`; it is `--dir <folder>`
 - The team server reads the `TESTO_AI_*` settings from its environment (`.env`), as the closed network guide and the compose files already said; before, it ignored them and AI stayed off
 - `qasight init --ci gitlab|circleci`: two folders with the same runner no longer get the same job name, and the GitLab artifacts path includes the folder
 - `qasight ingest` with no files: finds results past a large checkout's first 20,000 files, and in a GitLab job leaves out earlier jobs' artifacts

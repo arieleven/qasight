@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from qasight.config.affected import AffectedConfig
+from qasight.config.expectations import Expectations
 from qasight.config.history_section import HistoryConfig
 
 if TYPE_CHECKING:
@@ -163,6 +164,8 @@ class Plan:
     # Top-level ``quarantine:`` entries followed by the cycle's own.
     quarantine: tuple[QuarantineRule, ...] = ()
     max_parallel_stages: int = 1
+    # ``expect:``: what a run must show to count as evidence (config/expectations.py).
+    expect: Expectations = field(default_factory=Expectations)
 
 
 @dataclass(frozen=True)

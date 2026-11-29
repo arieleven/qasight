@@ -2,7 +2,7 @@
 type: spec
 status: current
 created: 2026-06-25
-updated: 2026-11-20
+updated: 2026-11-28
 ---
 
 # Specs & ADRs
@@ -27,6 +27,7 @@ Design decisions that still describe the code. The code is the source of truth; 
 | Go uploader: `qasight-upload`, one static binary that sends results to a team server with no Python, the same ingest request | [Go Uploader - 2026-11-20](Go%20Uploader%20-%202026-11-20.md) |
 | Closed network install: one bundle with wheels and images, registry and AI from the environment, GitLab template with your own image | [Closed Network Install - 2026-11-15](Closed%20Network%20Install%20-%202026-11-15.md) |
 | Closed-network monorepo: one GitLab include records every job, Behave/BehaveX in `init --scan`, no double-recorded artifacts, big BDD uploads packed | [Closed-Network Monorepo Rollout - 2026-11-20](Closed-Network%20Monorepo%20Rollout%20-%202026-11-20.md) |
+| Agent-ready failures: rule-based failure briefs, MCP drill-down (get_failure, logs), "did the right tests run" checks and `expect:` rules, triage skills, flaky categories, CTRF, `--repeat-new`, issue reopen and Jira | [Agent-Ready Failures and Evidence Checks - 2026-11-28](Agent-Ready%20Failures%20and%20Evidence%20Checks%20-%202026-11-28.md) |
 | Plug and play: attach to existing CI workflows, `qasight run -- <command>`, setup from GitHub, day-one history, no-Python install, per-package monorepo cycles, Cypress | [Plug and Play - 2026-11-12](Plug%20and%20Play%20-%202026-11-12.md) |
 | Scorecard on MegaLinter: MegaLinter runs the linters for any language, scores follow SonarQube (worst security finding) and Codacy (issue density per 1,000 lines), new findings per version | [Scorecard on MegaLinter - 2026-11-12](Scorecard%20on%20MegaLinter%20-%202026-11-12.md) |
 | Test labels and issue links, then environments, chosen-test runs and releases (gaps found next to Allure TestOps) | [Test Labels, Environments and Releases - 2026-11-02](Test%20Labels,%20Environments%20and%20Releases%20-%202026-11-02.md) |

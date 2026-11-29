@@ -434,6 +434,7 @@ def _results_for_any(
             results = jest_results_for_report(data, tool=tool, root=repo, fallback_ms=fallback_ms)
         flaky = sum(1 for r in results if (r.get("statusDetails") or {}).get("flaky"))
         return _FileResults(results, flaky=flaky)
+    from qasight.reporting.ctrf_import import ctrf_results_for_report, is_ctrf_report
     from qasight.reporting.k6_import import is_k6_summary, k6_results_for_summary
     from qasight.reporting.rspec_import import is_rspec_report, rspec_results_for_report
     from qasight.reporting.xcresult_import import (
@@ -441,6 +442,10 @@ def _results_for_any(
         xcresult_results_for_report,
     )
 
+    if is_ctrf_report(data):
+        with _report_shape("CTRF"):
+            results = ctrf_results_for_report(data, tool=tool, fallback_ms=fallback_ms)
+        return _FileResults(results, flaky=_flaky(results))
     if is_rspec_report(data):
         with _report_shape("RSpec"):
             return _FileResults(rspec_results_for_report(data, tool=tool, fallback_ms=fallback_ms))
@@ -464,7 +469,7 @@ def _results_for_any(
         with _report_shape("go test -json"):
             return _go(gotest_results_for_text(text, tool=tool, fallback_ms=fallback_ms))
     raise ValueError(
-        "not a known JSON report (Playwright, Jest/Vitest, RSpec, k6, xcresulttool,"
+        "not a known JSON report (Playwright, Jest/Vitest, CTRF, RSpec, k6, xcresulttool,"
         " go test -json or an Allure result)"
     )
 

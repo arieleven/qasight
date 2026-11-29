@@ -28,6 +28,7 @@ from pathlib import Path
 
 import typer
 
+from qasight.cli import expect_flags
 from qasight.engine.exit_codes import EngineExitCode
 
 
@@ -157,6 +158,22 @@ def ingest(
             "Default: $TESTO_RELEASE."
         ),
     ),
+    expect_test: list[str] = typer.Option(None, "--expect-test", help=expect_flags.TEST_HELP),
+    expect_min_tests: int | None = typer.Option(
+        None, "--expect-min-tests", min=0, help=expect_flags.MIN_TESTS_HELP
+    ),
+    expect_pass_rate: float | None = typer.Option(
+        None, "--expect-pass-rate", min=0, max=100, help=expect_flags.PASS_RATE_HELP
+    ),
+    expect_max_failures: int | None = typer.Option(
+        None, "--expect-max-failures", min=0, help=expect_flags.MAX_FAILURES_HELP
+    ),
+    expect_no_new_failures: bool = typer.Option(
+        False, "--expect-no-new-failures", help=expect_flags.NO_NEW_HELP
+    ),
+    expect_max_duration: float | None = typer.Option(
+        None, "--expect-max-duration", min=0, help=expect_flags.MAX_DURATION_HELP
+    ),
 ) -> None:
     """Record test results from any runner (JUnit XML or a runner's own format) as a run of a cycle."""
     from qasight.cli.output_mode import wants_json
@@ -176,6 +193,14 @@ def ingest(
     except InvalidRelease as exc:
         typer.echo(f"error: --release: {exc}", err=True)
         raise typer.Exit(code=int(EngineExitCode.INVALID_INPUT)) from exc
+    expect_flags.apply(
+        tests=expect_test,
+        min_tests=expect_min_tests,
+        pass_rate=expect_pass_rate,
+        max_failures=expect_max_failures,
+        no_new_failures=expect_no_new_failures,
+        max_duration=expect_max_duration,
+    )
     from qasight.cli.runner import execute_ingest_command
     from qasight.cli.ui.console import default_console, make_console
 
@@ -298,7 +323,7 @@ def ingest(
         token=token,
         coverage=coverage or [],
     )
-    raise typer.Exit(code=int(exit_code))
+    raise typer.Exit(code=expect_flags.exit_code(int(exit_code)))
 
 
 def _from_github(

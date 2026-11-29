@@ -509,6 +509,11 @@ class FlakyTestItem(ApiModel):
     issue_url: str | None = None
     # Why it counts as flaky ("passed on retry in 2 runs", "flipped 3 times on main").
     reasons: list[str] = Field(default_factory=list)
+    # Likely root cause from its failure messages and timings ("timeout", "network", ...;
+    # "" when no rule points one way), with the evidence (services/flaky_categories.py).
+    category: str = ""
+    category_label: str = ""
+    category_evidence: str = ""
     # Runs in which it failed and then passed on a retry.
     retried: int = 0
     # Red runs only flaky tests caused that this one was in, and the CI minutes of its
