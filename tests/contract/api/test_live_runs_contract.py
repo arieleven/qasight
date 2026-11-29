@@ -189,4 +189,7 @@ def test_a_total_too_big_for_the_database_is_refused(server_env: Path) -> None:
     client = _authed()
     too_big = client.post("/api/v1/live-runs", json={"cycle": "shop", "total": 2**63})
     assert too_big.status_code == 422
-    assert client.post("/api/v1/live-runs", json={"cycle": "shop", "total": 100_000}).status_code == 201
+    assert (
+        client.post("/api/v1/live-runs", json={"cycle": "shop", "total": 100_000}).status_code
+        == 201
+    )
