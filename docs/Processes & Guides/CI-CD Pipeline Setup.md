@@ -2,7 +2,7 @@
 type: guide
 status: current
 created: 2026-05-02
-updated: 2026-11-15
+updated: 2026-11-20
 ---
 
 # CI Integrations
@@ -35,6 +35,8 @@ Run records written in CI include (when the provider exposes them):
 - `ci_base_ref`: a pull or merge request's target branch (`GITHUB_BASE_REF`, `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, `BUILDKITE_PULL_REQUEST_BASE_BRANCH`, Jenkins `CHANGE_TARGET`, Azure `SYSTEM_PULLREQUEST_TARGETBRANCH`); unset on branch builds
 
 Runs also record `repository` (`owner/name`, from `GITHUB_REPOSITORY`, `CI_PROJECT_PATH`, `BUILDKITE_REPO` or `CIRCLE_PROJECT_REPONAME`). Runs outside CI record `git_branch` and `git_commit` from the target repository's checkout instead, and `repository` when its `origin` remote is on github.com. `qasight ingest` sends the same fields with the upload.
+
+**Publishing without a step of its own.** In any CI (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, ... set), `qasight run` and `qasight ingest` publish the result themselves after recording it: the job summary, the PR or MR comment and the alerts that [`qasight ci publish`](../CLI%20Commands/Command%20Reference.md#qasight-ci-publish) writes, once per run (`qasight/services/ci_publish.py`). A failure to publish is a warning on stderr and never changes the exit code. `TESTO_PUBLISH=0` (or `settings: {publish: false}` in `qasight.yaml`) turns it off; the GitHub Action sets it for its own steps and publishes once with its inputs. A separate `qasight ci publish` step still works and doesn't post twice.
 
 The PR comment and `qasight report markdown` compare a pull request's run with the latest run of the same cycle on its `ci_base_ref` branch, so a parallel PR's run is never the baseline. With no run on that branch yet they fall back to the previous run on the run's own branch (never another pull request's), a push to the default branch is compared with the previous run on that branch, and they say which one they used ("Since the last run on `main`" or "Since the previous run"). Test names are shown as code spans that nothing in a name can close, so a name can't @mention anyone or render HTML in the comment. When `qasight run` stops before recording a run (bad config), the action publishes no summary, comment, annotations or alert rather than an earlier job's run. This needs history shared between jobs: the GitHub Action keeps it in the Actions cache by default (below), or use a `database.url` or a team server.
 
@@ -170,6 +172,7 @@ What runs on QASight itself, as opposed to the wrappers above that run it in oth
 | `dependabot.yml` (config, not a workflow) | weekly | Grouped dependency update PRs for pip, npm (`/` and `frontend/`) and GitHub Actions, committed as `chore(deps)` with the `no-changelog` label so commitlint and `changelog_required` pass; a release must be 7 days old before it is offered (`cooldown`) |
 | `publish.yml`, `docker-publish.yml`, `artifactory-publish.yml` | GitHub Release published (`publish.yml` and `docker-publish.yml` can also be run by hand for an existing tag) | PyPI, GHCR runner image, JFrog Artifactory ([Publishing to PyPI](Publishing%20to%20PyPI.md), [Publishing Docker Images](Publishing%20Docker%20Images.md)) |
 | `scorecard.yml` | push to `main`, weekly, manual | OpenSSF Scorecard; results go to Security > Code scanning and a workflow artifact. `publish_results` is off, so nothing is published to the public Scorecard API |
+| `uploader.yml` | pull request or push to `main` touching `uploader/`, the ingest route or its smoke script; GitHub Release published; manual | `qasight-upload` (Go): gofmt, `go vet`, tests with `-race`, a build per platform, and an upload to a real `qasight-api` (`scripts/upload_binary_smoke.sh`). On a release it attaches the binaries for Linux, macOS and Windows (amd64, arm64), `qasight-upload-SHA256SUMS` and a build provenance attestation ([Upload Without Python](Upload%20Without%20Python.md)) |
 | `move-major-tag.yml` | GitHub Release published (not prereleases), manual | Force-moves the `v<major>` tag (e.g. `v1`) to the release's commit |
 
 Every third-party action is pinned to a full commit SHA with the version in a comment (`uses: actions/checkout@<sha> # v7.0.1`); Dependabot updates both. Checkouts set `persist-credentials: false` except in the two workflows that push with the job token, the PyPI build restores no cache, and the Docker release builds reuse only the layer cache that the release workflows write themselves.

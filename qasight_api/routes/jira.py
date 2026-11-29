@@ -1,11 +1,11 @@
-"""File a failing test in Jira and link it: see :mod:`qasight.services.jira_issues`."""
+"""File a failing test in Jira and link it: see :mod:`qasight.services.jira_failures`."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import Field
 
-from qasight.services.jira_issues import JiraClient, JiraError, config_from_env, summary_for
+from qasight.services.jira_failures import JiraClient, JiraError, config_from_env, summary_for
 from qasight.services.triage import TriageError, TriageStore
 from qasight_api.models import ApiModel
 from qasight_api.security import TOKEN_PRINCIPAL, current_principal, require_cycle_role

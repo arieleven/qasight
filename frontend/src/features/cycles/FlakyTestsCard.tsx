@@ -101,6 +101,11 @@ export function FlakyTestsCard({ cycle }: { cycle: string }) {
               {(item.reasons ?? []).length > 0 ? (
                 <div className="mt-1 text-xs text-ink-300">Why: {(item.reasons ?? []).join("; ")}</div>
               ) : null}
+              {item.category_label ? (
+                <div className="mt-1 text-xs text-ink-300" title={item.category_evidence ?? undefined}>
+                  Likely cause: {item.category_label}
+                </div>
+              ) : null}
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                 <History item={item} />
                 {item.issue_url ? (

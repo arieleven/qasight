@@ -185,6 +185,16 @@ class RetentionSettings(ApiModel):
     enabled: bool
 
 
+class ProjectSetting(ApiModel):
+    """One ``settings:`` value in effect (qasight/project_settings.py) and where it came from."""
+
+    name: str
+    env: str
+    value: str | None = None
+    # "qasight.yaml", "environment" or "default".
+    source: str
+
+
 class RunSettingsResponse(ApiModel):
     """How long runs are kept and how long a stage may take: read from ``qasight.yaml``."""
 
@@ -193,6 +203,9 @@ class RunSettingsResponse(ApiModel):
     # How often this server applies the retention rules, when they are on.
     cleanup_interval_hours: float | None = None
     default_stage_timeout_s: float | None = None
+    # The project folder the server found its files in, and every project setting.
+    project_folder: str | None = None
+    settings: list[ProjectSetting] = []
 
 
 class RunListResponse(ApiModel):
@@ -502,6 +515,11 @@ class FlakyTestItem(ApiModel):
     issue_url: str | None = None
     # Why it counts as flaky ("passed on retry in 2 runs", "flipped 3 times on main").
     reasons: list[str] = Field(default_factory=list)
+    # Likely root cause from its failure messages and timings ("timeout", "network", ...;
+    # "" when no rule points one way), with the evidence (services/flaky_categories.py).
+    category: str = ""
+    category_label: str = ""
+    category_evidence: str = ""
     # Runs in which it failed and then passed on a retry.
     retried: int = 0
     # Red runs only flaky tests caused that this one was in, and the CI minutes of its

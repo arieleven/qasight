@@ -10,8 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from qasight.repository.db_config import reset_engine_cache
-from qasight.services import jira_issues
-from qasight.services.jira_issues import JiraClient, JiraConfig, JiraError, summary_for
+from qasight.services import jira_failures
+from qasight.services.jira_failures import JiraClient, JiraConfig, JiraError, summary_for
 from qasight.services.triage import TriageStore
 from qasight_api.main import create_app
 
@@ -70,7 +70,7 @@ def test_filing_creates_the_issue_and_marks_the_cause(
     monkeypatch.setenv("TESTO_JIRA_TOKEN", "t")
     monkeypatch.setenv("TESTO_JIRA_PROJECT", "SHOP")
     fake = _FakeJira()
-    monkeypatch.setattr(jira_issues.requests, "Session", lambda: fake)
+    monkeypatch.setattr(jira_failures.requests, "Session", lambda: fake)
     assert client.get("/api/v1/jira").json()["project"] == "SHOP"
 
     body = {
@@ -108,3 +108,23 @@ def test_jira_errors_are_passed_on() -> None:
         )  # type: ignore[arg-type]
     assert fake.headers["Authorization"] == "Bearer pat"
     assert summary_for("t", "") == "t fails"
+
+
+def test_config_falls_back_to_the_flaky_issue_jira_names(monkeypatch) -> None:
+    for name in ("URL", "EMAIL", "TOKEN", "PROJECT", "ISSUE_TYPE"):
+        monkeypatch.delenv(f"TESTO_JIRA_{name}", raising=False)
+    monkeypatch.setenv("JIRA_URL", "https://acme.atlassian.net/")
+    monkeypatch.setenv("JIRA_EMAIL", "qa@acme.test")
+    monkeypatch.setenv("JIRA_API_TOKEN", "tok")
+    monkeypatch.setenv("JIRA_PROJECT", "PAY")
+    cfg = jira_failures.config_from_env()
+    assert cfg.url == "https://acme.atlassian.net"
+    assert (cfg.email, cfg.token, cfg.project, cfg.issue_type) == (
+        "qa@acme.test",
+        "tok",
+        "PAY",
+        "Bug",
+    )
+    assert cfg.enabled
+    monkeypatch.setenv("TESTO_JIRA_PROJECT", "SHOP")
+    assert jira_failures.config_from_env().project == "SHOP"

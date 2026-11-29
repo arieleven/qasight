@@ -39,9 +39,21 @@ It writes `dist-offline/qasight-offline-<version>-linux-<arch>.tar.gz` with:
 
 - `wheels/`: `qasight[<extras>]` and every dependency as wheels for the target's Python versions (`--python`, default `3.11,3.12,3.13`) and CPU (`--arch amd64|arm64`), not this machine's, so a Mac can pack for a Linux server.
 - `images/`: `qasight-server`, `qasight-runner` and `postgres:16-alpine` (`docker save`), plus `qasight-runner-service` with `--runner`.
-- `gitlab/qasight.gitlab-ci.yml`, `install.sh`, `bundle.env` (what was packed) and `SHA256SUMS`.
+- `gitlab/qasight.gitlab-ci.yml`, `gitlab/qasight-every-job.gitlab-ci.yml` (a monorepo, below), `install.sh`, `quickstart.sh` and `site.env.example` (the same-day path, below), `bundle.env` (what was packed) and `SHA256SUMS`.
 
 The published server image has no Chromium, so the Report page offers PowerPoint, Excel and HTML but not PDF or PNG. For those, build `Dockerfile.qasight-server` with `--build-arg TESTO_REPORT_PDF=1` on the machine with internet and `docker save` it next to the others.
+
+## The same-day path
+
+When the GitLab jobs already declare `artifacts: reports: junit:` (GitLab's own merge request test widget needs it, so many do), QASight needs no change to any job: a team server reads each pipeline's test report through GitLab's API. `quickstart.sh` in the bundle does all of it in one command, so the work inside is a couple of hours; the rest is waiting for the bundle to be let in, a machine with Docker, and a GitLab token.
+
+```bash
+cp site.env.example site.env && vi site.env   # GitLab URL, project, server folder, optional model
+./quickstart.sh --check     # asks for a read_api token; says how many recent pipelines have test reports
+./quickstart.sh             # install.sh, server init, compose up, backfill, cron
+```
+
+Fill `site.env` before you go in; nothing in it is secret. `--check` installs nothing, so run it first: when no recent pipeline has a test report, use [the one include](#a-monorepo-one-include-records-every-job) instead. The full run checks GitLab, runs `install.sh` (with `--registry` when `REGISTRY` is set), writes the server with `qasight server init --dir "$SERVER_DIR"` (an existing `.env` is kept), adds the version, port, `TESTO_NO_UPDATE_CHECK` and AI lines to it, starts it and waits for `/api/v1/health/live`, records up to `BACKFILL_RUNS` past pipelines, and adds a cron line that runs `gitlab-sync.sh` every `SYNC_EVERY_MIN` minutes. The token stays in `$SERVER_DIR/gitlab-token` (mode 600); `GITLAB_CA` is copied in for a GitLab whose certificate is signed in-house. Run it as a user that can use Docker and write `SERVER_DIR`. Sections 2 to 4 below are the same steps by hand.
 
 ## 2. Install it (inside)
 
@@ -56,7 +68,7 @@ tar -xzf qasight-offline-1.7.0-linux-amd64.tar.gz && cd qasight-offline-1.7.0-li
 ## 3. Team server
 
 ```bash
-venv/bin/qasight server init qasight-server     # compose file and .env with fresh secrets
+venv/bin/qasight server init --dir qasight-server     # compose file and .env with fresh secrets
 cd qasight-server
 cat >> .env <<'EOF'
 TESTO_REGISTRY=registry.example.local/qa
@@ -95,6 +107,34 @@ RUN pip install --no-index --find-links /tmp/wheels "qasight[api,db]" && rm -rf 
 
 Jobs that [`qasight init --ci gitlab`](../CLI%20Commands/Command%20Reference.md#qasight-init) writes run your tests in your language's image and record them after; they skip installing when `qasight` is already on the image's `PATH`, so add the same `pip install --no-index` line to that image. To upload every pipeline to the team server, add `qasight ingest --server https://<your server> --token "$TESTO_API_TOKEN"` ([Upload from CI](Team%20Server.md#upload-from-ci)).
 
+### A monorepo: one include records every job
+
+A large repository already has its own jobs, written by many teams. Rather than a QASight job per suite, include `gitlab/qasight-every-job.gitlab-ci.yml` once at the top of `.gitlab-ci.yml`. It adds a `default:` `after_script` to every job: when the job wrote test results, they are uploaded to the [team server](Team%20Server.md) as a run of a cycle named after the job (`QASIGHT_CYCLE` on a job overrides it); a job without results records nothing, and the job's outcome never changes.
+
+```yaml
+include:
+  - local: .gitlab/qasight-every-job.gitlab-ci.yml
+# CI/CD variables: TESTO_SERVER_URL and TESTO_API_TOKEN (masked)
+```
+
+- **Results.** `qasight ingest` finds them by content anywhere in the checkout: pytest needs `--junitxml=<file>` (or `--junitxml` in its `addopts`), Behave `--junit` (writes `reports/TESTS-*.xml`), BehaveX writes `output/behave/*.xml` on its own. Files written before the job started (GitLab's `CI_JOB_STARTED_AT`), such as earlier jobs' artifacts, are left out, so a later job doesn't record them again. A BDD suite's one-file-per-feature output is packed into a few files when it passes the server's 200-file limit.
+- **`qasight` in the image.** It needs Python 3.11 or newer: bake it in from the bundle's wheels (the Dockerfile above), or set `QASIGHT_INSTALL: auto` with `PIP_INDEX_URL` pointing at your mirror. For images without Python 3.11, set `QASIGHT_UPLOAD` to the [`qasight-upload`](Upload%20Without%20Python.md) binary (one file, no Python; for example mounted read-only into every job by the runner's `volumes`); it sends the globs in `QASIGHT_RESULTS`.
+- **Jobs with their own `after_script`** replace the default; add `- !reference [.qasight-record, after_script]` as their first line.
+
+### A monorepo without touching a job: read GitLab's test reports
+
+Jobs that already declare `artifacts: reports: junit:` (for GitLab's own merge request test widget) need no change at all. A command on the team server reads each pipeline's test report through GitLab's API and records every job as a cycle, dated when it ran; its first pass fills the history from past pipelines:
+
+```bash
+# on the team server, every 15 minutes (cron or a systemd timer)
+docker compose exec -T -e TESTO_GITLAB_TOKEN=glpat-... server \
+  qasight ingest --from-gitlab --gitlab-url https://gitlab.example.local --project group/mono --runs 100
+```
+
+The token needs `read_api` on the project. Pipelines already recorded, by an earlier pass or by the include above, are skipped, so the two can run side by side ([`qasight ingest --from-gitlab`](../CLI%20Commands/Command%20Reference.md#qasight-ingest)).
+
+[`qasight init --scan --ci gitlab`](../CLI%20Commands/Command%20Reference.md#qasight-init) is the other way: it writes a job per runner per folder (pytest, Behave, BehaveX and the rest), for a repository that has no CI yet.
+
 The merge request comment goes to your GitLab's own API (`CI_API_V4_URL`, set by GitLab), never gitlab.com; add a `TESTO_GITLAB_TOKEN` CI/CD variable with `api` scope.
 
 ## 5. An AI model inside the network
@@ -108,7 +148,7 @@ TESTO_AI_MODEL=qwen2.5-coder-32b
 OPENAI_COMPATIBLE_API_KEY=...        # only if the model asks for one
 ```
 
-or pick "OpenAI-compatible" on the Settings › AI page and type the URL. CI jobs take the same `TESTO_AI_*` variables ([`qasight ai`](../CLI%20Commands/Command%20Reference.md#qasight-ai)). Since the model is yours, turning on "share the failing test's source" sends nothing outside.
+or pick "OpenAI-compatible" on the Settings › AI page and type the URL. The `.env` settings win over the page (the server reads them when it starts, default timeout 60 s, `TESTO_AI_TIMEOUT_S` for a slow model); changes made on the page then last until the next restart. CI jobs take the same `TESTO_AI_*` variables ([`qasight ai`](../CLI%20Commands/Command%20Reference.md#qasight-ai)). Since the model is yours, turning on "share the failing test's source" sends nothing outside.
 
 If internal services use certificates from your own CA, give it to both HTTP stacks: `SSL_CERT_FILE=/path/ca.pem` (AI calls) and `REQUESTS_CA_BUNDLE=/path/ca.pem` (GitLab comments, uploads), or add the CA to the image's trust store.
 

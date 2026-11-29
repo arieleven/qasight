@@ -16,6 +16,11 @@ from pathlib import Path
 
 import typer
 
+from qasight.cli import expect_flags
+
+# Most extra runs --repeat-new asks for.
+MAX_REPEATS = 20
+
 
 def run(
     cycle: str = typer.Option(
@@ -50,7 +55,9 @@ def run(
     ci: bool = typer.Option(
         False,
         "--ci",
-        help="Emit NDJSON events on stdout instead of Rich panels (machine-readable).",
+        "--json",
+        help="Emit NDJSON events on stdout instead of Rich panels (machine-readable). "
+        "On by itself for coding agents (CLAUDECODE=1) and with QASIGHT_OUTPUT=json.",
     ),
     no_persist: bool = typer.Option(
         False,
@@ -130,8 +137,38 @@ def run(
             "Default: $TESTO_RELEASE."
         ),
     ),
+    expect_test: list[str] = typer.Option(None, "--expect-test", help=expect_flags.TEST_HELP),
+    expect_min_tests: int | None = typer.Option(
+        None, "--expect-min-tests", min=0, help=expect_flags.MIN_TESTS_HELP
+    ),
+    expect_pass_rate: float | None = typer.Option(
+        None, "--expect-pass-rate", min=0, max=100, help=expect_flags.PASS_RATE_HELP
+    ),
+    expect_max_failures: int | None = typer.Option(
+        None, "--expect-max-failures", min=0, help=expect_flags.MAX_FAILURES_HELP
+    ),
+    expect_no_new_failures: bool = typer.Option(
+        False, "--expect-no-new-failures", help=expect_flags.NO_NEW_HELP
+    ),
+    expect_max_duration: float | None = typer.Option(
+        None, "--expect-max-duration", min=0, help=expect_flags.MAX_DURATION_HELP
+    ),
+    repeat_new: int = typer.Option(
+        0,
+        "--repeat-new",
+        min=0,
+        max=MAX_REPEATS,
+        help=(
+            "Then run each test that is new against the baseline (a PR's target branch) "
+            "this many more times, recorded on the same commit, and exit 1 if any of them "
+            "fails once: stops flaky tests at the door. Cycles only."
+        ),
+    ),
 ) -> None:
     """Run a plan end-to-end, or any test command after ``--`` (recorded without a config)."""
+    from qasight.cli.output_mode import wants_json
+
+    ci = wants_json(ci)
     from qasight.engine.exit_codes import EngineExitCode
     from qasight.services.run_environment import InvalidEnvironmentPair, apply_cli_pairs
 
@@ -147,10 +184,19 @@ def run(
     except InvalidRelease as exc:
         typer.echo(f"error: --release: {exc}", err=True)
         raise typer.Exit(code=int(EngineExitCode.INVALID_INPUT)) from exc
+    expect_flags.apply(
+        tests=expect_test,
+        min_tests=expect_min_tests,
+        pass_rate=expect_pass_rate,
+        max_failures=expect_max_failures,
+        no_new_failures=expect_no_new_failures,
+        max_duration=expect_max_duration,
+    )
     if command:
-        if test or rerun_failed or workers:
+        if test or rerun_failed or workers or repeat_new:
             typer.echo(
-                "error: --test, --rerun-failed and --workers pick tests in a cycle; "
+                "error: --test, --rerun-failed, --workers and --repeat-new pick tests in a "
+                "cycle; "
                 "with a command, pass them to the command itself.",
                 err=True,
             )
@@ -158,13 +204,15 @@ def run(
         from qasight.cli.wrap import run_wrapped
 
         raise typer.Exit(
-            code=run_wrapped(
-                command,
-                cycle=cycle or plan,
-                config=config,
-                ci=ci,
-                persist=not no_persist,
-                coverage=[str(c) for c in coverage or []],
+            code=expect_flags.exit_code(
+                run_wrapped(
+                    command,
+                    cycle=cycle or plan,
+                    config=config,
+                    ci=ci,
+                    persist=not no_persist,
+                    coverage=[str(c) for c in coverage or []],
+                )
             )
         )
     # Deferred imports so `qasight --help` and `qasight plans list` stay light.
@@ -186,5 +234,6 @@ def run(
         coverage=coverage or [],
         tests=test or [],
         rerun_failed=rerun_failed,
+        repeat_new=repeat_new,
     )
-    raise typer.Exit(code=int(exit_code))
+    raise typer.Exit(code=expect_flags.exit_code(int(exit_code)))

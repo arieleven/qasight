@@ -3415,6 +3415,21 @@
       },
       "FlakyTestItem": {
         "properties": {
+          "category": {
+            "default": "",
+            "title": "Category",
+            "type": "string"
+          },
+          "category_evidence": {
+            "default": "",
+            "title": "Category Evidence",
+            "type": "string"
+          },
+          "category_label": {
+            "default": "",
+            "title": "Category Label",
+            "type": "string"
+          },
           "cost_minutes": {
             "default": 0.0,
             "title": "Cost Minutes",
@@ -3529,6 +3544,9 @@
           "owners",
           "issue_url",
           "reasons",
+          "category",
+          "category_label",
+          "category_evidence",
           "retried",
           "red_runs",
           "cost_minutes",
@@ -5099,6 +5117,42 @@
           "context_stats"
         ],
         "title": "ProjectReviewResponse",
+        "type": "object"
+      },
+      "ProjectSetting": {
+        "description": "One ``settings:`` value in effect (qasight/project_settings.py) and where it came from.",
+        "properties": {
+          "env": {
+            "title": "Env",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "name",
+          "env",
+          "value",
+          "source"
+        ],
+        "title": "ProjectSetting",
         "type": "object"
       },
       "QuarantineItem": {
@@ -7302,15 +7356,36 @@
             ],
             "title": "Default Stage Timeout S"
           },
+          "project_folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Folder"
+          },
           "retention": {
             "$ref": "#/components/schemas/RetentionSettings"
+          },
+          "settings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ProjectSetting"
+            },
+            "title": "Settings",
+            "type": "array"
           }
         },
         "required": [
           "config_found",
           "retention",
           "cleanup_interval_hours",
-          "default_stage_timeout_s"
+          "default_stage_timeout_s",
+          "project_folder",
+          "settings"
         ],
         "title": "RunSettingsResponse",
         "type": "object"

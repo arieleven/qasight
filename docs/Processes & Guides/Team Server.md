@@ -2,7 +2,7 @@
 type: guide
 status: current
 created: 2026-10-22
-updated: 2026-11-16
+updated: 2026-11-20
 ---
 
 # Team Server
@@ -70,7 +70,7 @@ Open <http://localhost:8000> and sign in with the token on the `/login` page. Th
 | `TESTO_RUN_QUEUE` | `memory` | Where `queued` runs wait. `memory`: a restart drops them. `db`: they are also rows in the database (`queued_run`) and are queued again when the server starts, so a restart or upgrade loses nothing that hadn't started. A run that was already running is not repeated; it shows as failed in the history |
 | `TESTO_WORKERS` | `1` | API worker processes (1 to 64). Several workers share the uploads, reads and [ReportPortal agents](#reportportal-agents); set `TESTO_RUN_QUEUE=db` with it so queued runs are shared too. A run started from the UI still runs in the worker that took the request. Not with `--reload` |
 | `TESTO_SQLITE_WAL` | on with several workers | `1` puts a SQLite database in write-ahead mode, so reads don't wait for writes. Postgres ignores it |
-| `TESTO_JIRA_URL`, `TESTO_JIRA_EMAIL`, `TESTO_JIRA_TOKEN`, `TESTO_JIRA_PROJECT`, `TESTO_JIRA_ISSUE_TYPE` | unset | File failing tests in Jira from the run page ([Jira](#jira)) |
+| `TESTO_JIRA_URL`, `TESTO_JIRA_EMAIL`, `TESTO_JIRA_TOKEN`, `TESTO_JIRA_PROJECT`, `TESTO_JIRA_ISSUE_TYPE` | unset | File failing tests in Jira from the run page ([Jira](#jira)); the `JIRA_*` names of `TESTO_ISSUES=jira` work too |
 | `TESTO_ALLOWED_HOSTS` | unset | Only matters without a token: extra `Host` names a token-less API answers (it otherwise answers only `localhost`, `127.0.0.1` and `::1`, so a DNS-rebinding page can't read it). With a token, or `TESTO_ALLOW_UNAUTHENTICATED=1`, any name is answered |
 | `FORWARDED_ALLOW_IPS` | unset | Behind an HTTPS reverse proxy, the proxy's address, so the session cookie is marked `Secure` |
 | `TESTO_ADMIN_USER`, `TESTO_ADMIN_PASSWORD` | unset | With `TESTO_AUTH=accounts` and no account yet: the server creates this admin when it starts. Once any account exists they are ignored, so changing them never resets a password |
@@ -231,6 +231,8 @@ GitHub Actions, with the Action (it keeps the job summary and pull request comme
           TESTO_API_TOKEN: ${{ secrets.TESTO_API_TOKEN }}
 ```
 
+No Python on the CI image? [`qasight-upload`](Upload%20Without%20Python.md) is one file to download that sends the same upload.
+
 The upload carries the job's CI provenance (provider, pipeline, job, commit, branch and repository for GitHub Actions, GitLab CI, Buildkite, CircleCI, Jenkins and Azure Pipelines). The step exits `1` when a test failed, like the test step itself, and `3` when the server can't be reached or refuses the token. Use the same `--cycle` name for the same suite every time; that name is what Compare, trends and `qasight flaky` group by.
 
 ## Live results
@@ -247,7 +249,7 @@ Teams that report with a ReportPortal agent (`pytest-reportportal`, `@reportport
 
 ## Jira
 
-Set `TESTO_JIRA_URL` (`https://your-team.atlassian.net`), `TESTO_JIRA_EMAIL` and `TESTO_JIRA_TOKEN` (an account and its [API token](https://id.atlassian.com/manage-profile/security/api-tokens)), and `TESTO_JIRA_PROJECT` (the project key, `SHOP`). For Jira Data Center, leave the email empty and set a personal access token. `TESTO_JIRA_ISSUE_TYPE` defaults to `Bug`.
+Set `TESTO_JIRA_URL` (`https://your-team.atlassian.net`), `TESTO_JIRA_EMAIL` and `TESTO_JIRA_TOKEN` (an account and its [API token](https://id.atlassian.com/manage-profile/security/api-tokens)), and `TESTO_JIRA_PROJECT` (the project key, `SHOP`). For Jira Data Center, leave the email empty and set a personal access token. `TESTO_JIRA_ISSUE_TYPE` defaults to `Bug`. If you already set `JIRA_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` (or `JIRA_TOKEN`), `JIRA_PROJECT` and `JIRA_ISSUE_TYPE` for flaky-test issues (`TESTO_ISSUES=jira`), the button uses them when the `TESTO_JIRA_*` ones are unset.
 
 Each failing test on a run page then has **File in Jira (SHOP)**. It creates an issue with the test, the cycle, the failure message and a link back to the run, labelled `qasight`, and, when the failure has no cause yet, marks it as a product bug with the issue's key and link as the note. Later failures with the same message show the same cause, with the link. Nothing is sent to Jira unless someone presses the button (`POST /api/v1/jira/issues`). Issues are filed and linked only; their status isn't read back.
 

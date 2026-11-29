@@ -99,6 +99,7 @@ nav:
       - CI-CD Pipeline Setup: Processes & Guides/CI-CD Pipeline Setup.md
       - Setup Snippets: Processes & Guides/Setup Snippets.md
       - Team Server: Processes & Guides/Team Server.md
+      - Upload Without Python: Processes & Guides/Upload Without Python.md
       - Closed Network Install: Processes & Guides/Closed Network Install.md
       - Moving from ReportPortal: Processes & Guides/Moving from ReportPortal.md
       - Benchmark: Processes & Guides/Benchmark.md
@@ -132,12 +133,14 @@ nav:
       - Architecture Review: Specs & ADRs/Architecture Review - 2026-10-31.md
       - CLI-Only Bug Hunt: Specs & ADRs/CLI-Only Bug Hunt - 2026-11-15.md
       - Focus Review: Specs & ADRs/Focus Review - 2026-11-20.md
+      - Merge and Automate: Specs & ADRs/Merge and Automate - 2026-11-20.md
       - Importer and Integration Bug Hunt: Specs & ADRs/Importer and Integration Bug Hunt - 2026-10-31.md
       - Engine Fixes: Specs & ADRs/Engine Fixes - 2026-11-01.md
       - Lifecycle Fixes: Specs & ADRs/Lifecycle Fixes - 2026-11-02.md
       - Rename to QASight: Specs & ADRs/Rename to QASight - 2026-11-04.md
       - QASight Logo: Specs & ADRs/QASight Logo - 2026-11-05.md
       - MCP Server: Specs & ADRs/MCP Server - 2026-11-01.md
+      - Agent-Ready Failures: Specs & ADRs/Agent-Ready Failures and Evidence Checks - 2026-11-28.md
       - Affected Test Selection: Specs & ADRs/Affected Test Selection - 2026-10-30.md
       - Resource Pools and Leases: Specs & ADRs/Resource Pools and Leases - 2026-10-26.md
       - Resource Lifecycle Hooks: Specs & ADRs/Resource Lifecycle Hooks - 2026-10-26.md
@@ -145,6 +148,8 @@ nav:
       - Scale Runs and Stages: Specs & ADRs/Scale Runs and Stages - 2026-10-24.md
       - Ingest and Team Server: Specs & ADRs/Ingest and Team Server - 2026-10-22.md
       - Closed Network Install: Specs & ADRs/Closed Network Install - 2026-11-15.md
+      - Closed-Network Monorepo Rollout: Specs & ADRs/Closed-Network Monorepo Rollout - 2026-11-20.md
+      - Go Uploader: Specs & ADRs/Go Uploader - 2026-11-20.md
       - UI Restyle: Specs & ADRs/UI Restyle - 2026-10-19.md
       - UI Design Review: Specs & ADRs/UI Design Review - 2026-10-31.md
       - Engineering Health Review: Specs & ADRs/Engineering Health Review - 2026-10-31.md
