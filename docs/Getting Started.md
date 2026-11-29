@@ -2,7 +2,7 @@
 type: guide
 status: current
 created: 2026-10-19
-updated: 2026-11-20
+updated: 2026-11-29
 ---
 
 # Getting Started

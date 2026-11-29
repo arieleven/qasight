@@ -4414,6 +4414,7 @@
           "total": {
             "anyOf": [
               {
+                "maximum": 100000000.0,
                 "minimum": 0.0,
                 "type": "integer"
               },
