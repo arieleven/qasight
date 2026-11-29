@@ -182,3 +182,14 @@ def test_pytest_plugin_streams_results_then_uploads(server_env: Path, tmp_path: 
     finally:
         server.should_exit = True
         thread.join(timeout=10)
+
+
+def test_a_total_too_big_for_the_database_is_refused(server_env: Path) -> None:
+    """Found by the release gate's Schemathesis run: 2**63 made SQLite raise a 500."""
+    client = _authed()
+    too_big = client.post("/api/v1/live-runs", json={"cycle": "shop", "total": 2**63})
+    assert too_big.status_code == 422
+    assert (
+        client.post("/api/v1/live-runs", json={"cycle": "shop", "total": 100_000}).status_code
+        == 201
+    )

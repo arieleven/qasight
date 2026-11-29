@@ -2,7 +2,7 @@
 type: guide
 status: current
 created: 2026-07-01
-updated: 2026-11-13
+updated: 2026-11-29
 ---
 
 # Publishing to PyPI
@@ -61,7 +61,7 @@ It is released by hand when its version in `package.json` changes: run **Publish
 ## Verifying a release
 
 ```bash
-pip install qasight==1.7.0
+pip install qasight==1.8.0
 qasight --version
 qasight run --help
 ```

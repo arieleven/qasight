@@ -76,8 +76,21 @@ function slowdown(test: DashboardAttentionResponse["slower"][number]): string {
  */
 export function NeedsAttention() {
   const query = useQuery({ queryKey: ["dashboard-attention"], queryFn: () => apiClient.getDashboardAttention() });
+  // Hold the card's place while it loads, so the cards below it don't jump down when
+  // it arrives (the release gate's layout-shift check caught that on phone width).
+  if (query.isLoading) {
+    return (
+      // Same title and open or closed state as the loaded card, so a viewer who closed it sees
+      // a closed card here too; the key makes the loaded card start from the stored state.
+      <Card key="loading" title="Needs attention" data-testid="needs-attention-loading" collapsible collapsedSummary="Checking...">
+        <p className="text-sm text-ink-300" aria-busy="true">
+          Checking the latest runs...
+        </p>
+      </Card>
+    );
+  }
   // The rest of the dashboard still answers on its own; this card just steps aside.
-  if (query.isLoading || query.isError || !query.data || query.data.cycles === 0) return null;
+  if (query.isError || !query.data || query.data.cycles === 0) return null;
 
   const { cycles, passing_cycles: passing, failing, newly_flaky: flaky, slower } = query.data;
   const quiet = failing.length === 0 && flaky.length === 0 && slower.length === 0;
@@ -90,7 +103,7 @@ export function NeedsAttention() {
         : "Nothing needs you";
 
   return (
-    <Card title="Needs attention" data-testid="needs-attention" collapsible collapsedSummary={summary}>
+    <Card key="ready" title="Needs attention" data-testid="needs-attention" collapsible collapsedSummary={summary}>
       <p className={`text-sm ${failing.length ? "text-ink-200" : "text-success-300"}`}>
         {failing.length === 0
           ? cycles === 1

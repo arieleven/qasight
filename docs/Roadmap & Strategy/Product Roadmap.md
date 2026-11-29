@@ -2,7 +2,7 @@
 type: roadmap
 status: current
 created: 2026-06-25
-updated: 2026-11-13
+updated: 2026-11-29
 ---
 
 # Product Roadmap
@@ -25,11 +25,11 @@ Where QASight (`qasight`, CLI `qasight`) stands today and what comes next. Open 
 | Setup | `qasight init --scan`, `--attach` (adds QASight to the workflows that already run tests) and `--per-package` (monorepos), `qasight run -- <command>` with no config, a one-time setup workflow from the GitHub website, `qasight ingest --from-github` for day-one history, `npx qasight` ([Plug and Play](../Specs%20&%20ADRs/Plug%20and%20Play%20-%202026-11-12.md)) |
 | Code quality | `qasight scorecard` scores a repository with MegaLinter and the security scanners, in pull requests and as a release gate; releases carry SBOMs and signed provenance ([Release Gate](../Specs%20&%20ADRs/Release%20Gate%20-%202026-11-12.md), [Standards Compliance](../Specs%20&%20ADRs/Standards%20Compliance%20-%202026-11-12.md)) |
 | Demo | A Pages pipeline runs qasight on itself and on the deliberately broken fake-api app, then publishes the React UI as a read-only snapshot ([GitLab Pages Demo](../Processes%20&%20Guides/GitLab%20Pages%20Demo.md)) |
-| Distribution | 1.7.0 is the current release: PyPI (`qasight`, plus the `testo-core` compatibility package), GHCR images, the `v1` Action tag and, from 1.7.0, `npx qasight` on npm. A GitHub Release publishes them after the [release gate](../Specs%20&%20ADRs/Release%20Gate%20-%202026-11-12.md) passes, with CycloneDX SBOMs and signed SLSA provenance ([Publishing to PyPI](../Processes%20&%20Guides/Publishing%20to%20PyPI.md)) |
+| Distribution | 1.8.0 is the current release: PyPI (`qasight`, plus the `testo-core` compatibility package), GHCR images, the `v1` Action tag, `npx qasight` on npm and, from 1.8.0, the `qasight-upload` binaries on each GitHub Release. A GitHub Release publishes them after the [release gate](../Specs%20&%20ADRs/Release%20Gate%20-%202026-11-12.md) passes, with CycloneDX SBOMs and signed SLSA provenance ([Publishing to PyPI](../Processes%20&%20Guides/Publishing%20to%20PyPI.md)) |
 
 ## Next
 
-The current ranked list is [Adoption Blockers - 2026-11-12](../Specs%20&%20ADRs/Adoption%20Blockers%20-%202026-11-12.md): what keeps teams from picking QASight first, and which of those code can fix (single sign-on, one-click hosting, live results from pytest, the scorecard in pull requests). 1.7.0 shipped the items on it that code can fix, together with [Plug and Play](../Specs%20&%20ADRs/Plug%20and%20Play%20-%202026-11-12.md), [Automation and Unification](../Specs%20&%20ADRs/Automation%20and%20Unification%20-%202026-11-12.md) and [Standards Compliance](../Specs%20&%20ADRs/Standards%20Compliance%20-%202026-11-12.md); the OpenSSF Best Practices badge waits on the maintainer submitting its form. What stays stable while it changes is in the [Stability and Deprecation Policy](../Processes%20&%20Guides/Stability%20and%20Deprecation%20Policy.md).
+The current ranked list is [Adoption Blockers - 2026-11-12](../Specs%20&%20ADRs/Adoption%20Blockers%20-%202026-11-12.md): what keeps teams from picking QASight first, and which of those code can fix (single sign-on, one-click hosting, live results from pytest, the scorecard in pull requests). 1.7.0 shipped the items on it that code can fix, together with [Plug and Play](../Specs%20&%20ADRs/Plug%20and%20Play%20-%202026-11-12.md), [Automation and Unification](../Specs%20&%20ADRs/Automation%20and%20Unification%20-%202026-11-12.md) and [Standards Compliance](../Specs%20&%20ADRs/Standards%20Compliance%20-%202026-11-12.md); the OpenSSF Best Practices badge waits on the maintainer submitting its form. 1.8.0 adds [Surpass ReportPortal](../Specs%20&%20ADRs/Surpass%20ReportPortal%20-%202026-11-16.md), the [Stress Test](../Specs%20&%20ADRs/Stress%20Test%20-%202026-11-20.md) fixes, [Agent-Ready Failures and Evidence Checks](../Specs%20&%20ADRs/Agent-Ready%20Failures%20and%20Evidence%20Checks%20-%202026-11-28.md), the [Go Uploader](../Specs%20&%20ADRs/Go%20Uploader%20-%202026-11-20.md) and the [Closed-Network Monorepo Rollout](../Specs%20&%20ADRs/Closed-Network%20Monorepo%20Rollout%20-%202026-11-20.md). What stays stable while it changes is in the [Stability and Deprecation Policy](../Processes%20&%20Guides/Stability%20and%20Deprecation%20Policy.md).
 
 Earlier lists, mostly done:
 

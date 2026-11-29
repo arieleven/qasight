@@ -8,6 +8,18 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-11-29
+
+### Upgrading
+- 1.7.0 never reached PyPI, so `pip install -U qasight` goes from 1.6.0 straight to 1.8.0: read the 1.7.0 notes below too
+- Nothing to change by hand. The run history and the team server database add the `live_session`, `rp_launch`, `rp_item`, `rp_log` and `project_role` tables (migration `0009`) the first time 1.8.0 opens them, and keep every run
+- `qasight run` and `qasight ingest` print the run id the web UI, API and MCP use instead of the report archive's id, and `qasight diff` takes those ids; a script that read the old id should use the new one
+- `qasight --help` lists the ten core commands; `qasight help --all` lists the rest, which work as before
+- `qasight-api` and `qasight ui` record uploads in a worker process (`TESTO_INGEST_PROCESS=0` keeps the old in-process recording). `TESTO_WORKERS` runs several API workers; live runs are now kept in the database so every worker sees them
+- Code quality: Semgrep, gitleaks and Trivy are opt-in now (`qasight scorecard tools --on <tool>`); Bandit stays on
+- Jira: the run page's "File in Jira" button reads `TESTO_JIRA_*`, and flaky-test issues (`TESTO_ISSUES=jira`) read `JIRA_*`; the button falls back to the `JIRA_*` names, so one set is enough
+- Pushing metrics to InfluxDB or a Prometheus Pushgateway is deprecated in favor of OpenTelemetry; it keeps working until 2.0
+
 ### Added
 - ReportPortal agents (pytest, Playwright, JUnit 5, TestNG, Cypress, WebdriverIO, .NET) can report to a QASight server: `/api/v1/{project}/…` and `/api/v2/{project}/…` answer their calls, each launch shows under Running now and becomes a run with steps, logs, attachments, labels and retries; guide: Moving from ReportPortal
 - `qasight import reportportal` brings a ReportPortal project's launches in as dated runs and its defect types in as marked causes, with issue links
@@ -60,10 +72,6 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `qasight ingest --server` packs more than 200 JUnit files (one per Behave feature) into a few, under the server's limit
 - `qasight diff` takes the run ids the UI, MCP and `qasight run` / `qasight ingest` show. A run's report archive now takes the run's id, so one id names a run everywhere; for older runs `qasight diff` finds the archive by cycle and time
 - `qasight try` and `qasight ingest` with no files leave out older JUnit files of the same tests (`run-1.xml` ... next to `run-8.xml`, or a results folder nobody cleans) instead of recording them all as one run with every test counted once per file, and say which they left out
-- Team server: `qasight-api` and `qasight ui` record uploads in a worker process (`TESTO_INGEST_PROCESS`, on by default there), so uploads and page requests no longer take turns in one process. Eight 5,000-test uploads next to four clients reading non-stop took over 10 minutes; now 51 s, with reads at 15 ms
-- Recording a run is faster on big suites: per-test rows go in with one bulk insert, the run's stage health is worked out once for both stores, redaction skips re-checking JSON it didn't change, and the report archive uses fast compression (a 50,000-test upload: 43 s to 36 s)
-- Team server: a run's failures and a test's page read only those tests' history instead of every test of the last 20 runs, recorded runs' tests stay in memory (`TESTO_CASE_CACHE_ROWS`), and flaky tests and the test list are kept until a run lands. At 20 runs x 5,000 tests: failures 0.9 s to 0.02 s, a test's page 0.9 s to 0.05 s, flaky tests 1.3 s to 0.5 s the first time after a run and instant after
-- Team server: a run's failures, flaky tests and test search no longer slow to minutes when several people open them at once on SQLite. Eight at once took 190 s each (2 s alone), because the sqlite3 module hands the interpreter lock over on every row; reads of a run's rows now take turns, and come back as plain rows instead of model objects (eight at once: 4 s)
 - `qasight doctor` with no `qasight.yaml` reports it as INFO and exits 0, since `ingest`, `ui` and `run -- <command>` need none; a config named with `-c` that is missing, or one that doesn't load, still fails
 - Code quality: a tool's summary says how many findings were in tests, vendored, generated code or docs and not counted, instead of "No lint issues" alone
 - Code quality: a repository checked out under a folder named `build`, `out`, `test`, `docs` or `vendor` (`/build/app` in Docker, `~/test/proj`) no longer has its Ruff findings dropped as generated or test code, which scored it 100. Findings are read relative to the scanned repository, so their fingerprints also stay the same between checkouts and `--no-new` stops flagging old findings as new
@@ -71,6 +79,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Team server: `POST /api/v1/ingest` checks the 100 MB total and the 200-file limit while it reads the upload, instead of after, so an upload of many files just under 20 MB each is refused before it is held in memory (one 475 MB request took the server to 590 MB)
 - `qasight doctor` checks the database from `DATABASE_URL` when there is no `qasight.yaml` (zero-config use) instead of skipping it
 - Code quality: Bandit skips folders git ignores, so a clone of another project inside the repository (the Pages demo keeps fake-api in `.demo/`) no longer counts against it
+- Team server: `POST /api/v1/live-runs` refuses a `total` above 100,000,000 with 422 instead of answering 500 when the number doesn't fit the database (found by the release gate)
+- Overview: the Needs attention card holds its place while it loads, so on a phone the latest run's card no longer jumps down when it arrives
+
+### Performance
+- Team server: `qasight-api` and `qasight ui` record uploads in a worker process (`TESTO_INGEST_PROCESS`, on by default there), so uploads and page requests no longer take turns in one process. Eight 5,000-test uploads next to four clients reading non-stop took over 10 minutes; now 51 s, with reads at 15 ms
+- Recording a run is faster on big suites: per-test rows go in with one bulk insert, the run's stage health is worked out once for both stores, redaction skips re-checking JSON it didn't change, and the report archive uses fast compression (a 50,000-test upload: 43 s to 36 s)
+- Team server: a run's failures and a test's page read only those tests' history instead of every test of the last 20 runs, recorded runs' tests stay in memory (`TESTO_CASE_CACHE_ROWS`), and flaky tests and the test list are kept until a run lands. At 20 runs x 5,000 tests: failures 0.9 s to 0.02 s, a test's page 0.9 s to 0.05 s, flaky tests 1.3 s to 0.5 s the first time after a run and instant after
+- Team server: a run's failures, flaky tests and test search no longer slow to minutes when several people open them at once on SQLite. Eight at once took 190 s each (2 s alone), because the sqlite3 module hands the interpreter lock over on every row; reads of a run's rows now take turns, and come back as plain rows instead of model objects (eight at once: 4 s)
 
 ### Changed
 - `qasight init` CI jobs skip installing uv and qasight when the image already has `qasight`
@@ -677,7 +693,9 @@ First public release. Published to PyPI (`testo-core`), GHCR (`testo-runner`), a
 
 ---
 
-[Unreleased]: https://github.com/arieleven/qasight/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/arieleven/qasight/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/arieleven/qasight/compare/v1.7.0...v1.8.0
+[1.7.0]: https://github.com/arieleven/qasight/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/arieleven/qasight/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/arieleven/qasight/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/arieleven/qasight/compare/v1.3.0...v1.4.0

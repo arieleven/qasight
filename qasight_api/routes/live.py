@@ -20,7 +20,9 @@ router = APIRouter(prefix="/api/v1", tags=["live"])
 
 class LiveRunStartRequest(BaseModel):
     cycle: str = Field(min_length=1, max_length=200)
-    total: int | None = Field(default=None, ge=0, description="Tests collected, when known")
+    total: int | None = Field(
+        default=None, ge=0, le=100_000_000, description="Tests collected, when known"
+    )
     branch: str | None = Field(default=None, max_length=200)
     commit: str | None = Field(default=None, max_length=64)
 
