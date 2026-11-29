@@ -2,7 +2,7 @@
 type: guide
 status: current
 created: 2026-06-25
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # Agent Context Guide

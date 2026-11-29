@@ -2,7 +2,7 @@
 type: index
 status: current
 created: 2026-06-25
-updated: 2026-11-20
+updated: 2026-11-29
 ---
 
 # QASight docs
