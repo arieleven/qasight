@@ -106,9 +106,12 @@ metrics = [
 ]
 # `otel` reporter and `qasight otel`: runs as OpenTelemetry traces over OTLP/HTTP.
 # For OTLP/gRPC also install opentelemetry-exporter-otlp-proto-grpc.
+# Capped below 1.46: FastAPI 0.165's built-in telemetry calls the old get_logger() and
+# every request fails with opentelemetry-api 1.46.0.
 otel = [
-    "opentelemetry-sdk>=1.27.0",
-    "opentelemetry-exporter-otlp-proto-http>=1.27.0",
+    "opentelemetry-api>=1.27.0,<1.46",
+    "opentelemetry-sdk>=1.27.0,<1.46",
+    "opentelemetry-exporter-otlp-proto-http>=1.27.0,<1.46",
 ]
 # `qasight export` and the Report page's downloads: PDF and PNG are drawn by headless
 # Chromium (run `playwright install chromium` once, or set TESTO_CHROMIUM to a Chrome),

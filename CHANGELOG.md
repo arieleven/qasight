@@ -15,6 +15,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `qasight write-tests FILE --quality write|review|bug-hunt` (named for what each level adds; the first names `quick`, `balanced`, `max` still work): a staged test-writing pipeline (spec list, context, examples, write, run and repair, trust checks, self-review, reviewer model, coverage, planted bugs, more attempts, second round) that runs on your Claude Code login with no API key, scores the tests by the planted bugs they catch, lists tests that may show a real bug as `doubts`, and records tokens and quality. Planted changes that change no result are named by one model call at the end and left out of the score (`--no-judge` skips it). `--model haiku|sonnet|opus` picks the writer, and Settings → Test writing draws one tokens-against-quality curve per model and saves a model and level pair as the default. The chart zooms onto the range where levels and models differ (log tokens, quality from just under the lowest level), with "Show from 0" for the full view. The demo shows made-up curves for three models. The run history adds the `test_writing_run` table (migration `0010`)
 - `qasight mcp install` adds a `qasight-write-tests` skill; `qasight-why-ci-red` now tells agents not to edit tests or bend source to a test's literal, and to quote a run id for any "tests pass".
 
+### Fixed
+
+- The `otel` extra caps OpenTelemetry below 1.46: with opentelemetry-api 1.46.0, FastAPI's built-in telemetry fails every API request (`get_logger()` TypeError).
+
 ## [1.8.0] - 2026-11-29
 
 ### Upgrading
