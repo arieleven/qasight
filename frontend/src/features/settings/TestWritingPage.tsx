@@ -162,6 +162,18 @@ function CurveChart({
     )
     .join("; ");
   const order = [...series.filter((s) => s.model !== main.model), main];
+  // Level labels sit under their points; when two points are close, the later label drops a row.
+  const labelRows = new Map<string, number>();
+  let lastX = -Infinity;
+  let row = 0;
+  for (const level of measuredOf(main)
+    .filter((l) => l.standard)
+    .sort((a, b) => a.tokens - b.tokens)) {
+    const lx = x(level.tokens);
+    row = lx - lastX < (W === NARROW ? 80 : 110) ? row + 1 : 0;
+    labelRows.set(level.name, row);
+    lastX = lx;
+  }
 
   return (
     <svg
@@ -309,7 +321,7 @@ function CurveChart({
               {isMain ? (
                 <text
                   x={labelLeft ? cx - 10 : cx + 10}
-                  y={cy + 26}
+                  y={cy + 26 + (labelRows.get(level.name) ?? 0) * 18}
                   textAnchor={labelLeft ? "end" : "start"}
                   className={activePoint ? "fill-white" : "fill-ink-200"}
                   fontSize={13}
