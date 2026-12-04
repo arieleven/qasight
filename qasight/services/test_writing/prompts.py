@@ -123,11 +123,11 @@ def reviewer(ctx: Context, out_rel: str, tests: str, spec_list: str | None) -> s
         f"\n\nBehaviours the code is meant to have:\n{spec_list.strip()}" if spec_list else ""
     )
     return (
-        "You are reviewing someone else's tests. Name up to 8 concrete bugs that could be "
-        "introduced into the code below and that these tests would NOT catch (an off-by-one at a "
-        "boundary, a wrong branch, an unchecked error path, a wrong default...). For each: the "
-        "function, the input that would expose it and the expected result from the docs. Also "
-        "flag any test whose expected value contradicts the documented intent. Be specific and "
+        "You are reviewing someone else's tests. List up to 8 behaviours of the code below that "
+        "these tests don't check, so a mistake there would go unnoticed (a boundary value, a "
+        "branch, an error path, a default...). For each: the function, an input that checks it "
+        "and the expected result from the docs. Also flag any test whose expected value "
+        "contradicts the documented intent. Be specific and "
         f"brief; no code.{spec_part}\n\n{_header(ctx, out_rel)}\n\n"
         + _code(tests, f"Tests in {out_rel}")
     )

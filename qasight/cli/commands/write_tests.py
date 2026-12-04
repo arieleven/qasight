@@ -21,8 +21,9 @@ import typer
 from qasight.cli.output_mode import wants_json
 from qasight.engine.exit_codes import EngineExitCode
 
-# Test writing answers are long; give the model more time than a failure summary.
-MIN_TIMEOUT_S = 600.0
+# Test writing answers are long (Opus took over 10 minutes on one review); give the model
+# much more time than a failure summary.
+MIN_TIMEOUT_S = 1800.0
 
 
 def _fail(message: str, code: EngineExitCode, as_json: bool) -> typer.Exit:

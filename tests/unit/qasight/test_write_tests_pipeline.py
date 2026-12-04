@@ -520,3 +520,28 @@ def test_api_curve_and_level(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         )
     finally:
         reset_engine_cache()
+
+
+def test_a_failed_optional_step_is_skipped(project: Path) -> None:
+    from qasight.services.ai.provider_base import AiProviderError
+
+    class Refuses(FakeModel):
+        def generate(self, request: AiGenerationRequest) -> AiGenerationResult:
+            if request.prompt.startswith("You are reviewing"):
+                raise AiProviderError("refused")
+            return super().generate(request)
+
+    name, steps = levels.resolve_steps("balanced", None)
+    with Runner(project) as runner:
+        data = (
+            Pipeline(
+                Options(target="shop/cart.py", root=project, level=name, steps=steps, judge=False),
+                writer=Refuses(),
+                runner=runner,
+            )
+            .run()
+            .to_dict()
+        )
+    assert data["error"] is None
+    assert any(n.startswith("reviewer skipped: refused") for n in data["notes"])
+    assert [p["level"] for p in data["points"]][-1] == "balanced"

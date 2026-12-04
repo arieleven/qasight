@@ -23,7 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from qasight.services.ai.provider_base import AiGenerationRequest, AiProvider
+from qasight.services.ai.provider_base import AiGenerationRequest, AiProvider, AiProviderError
 
 from . import checks, prompts
 from .context import (
@@ -196,6 +196,10 @@ def _usage(result: Any) -> Usage:
         cost_usd=getattr(result, "cost_usd", None),
         calls=1,
     )
+
+
+# Steps whose failure stops the run: without them there is no test file to improve.
+REQUIRED_STEPS = frozenset({"spec", "write"})
 
 
 def _pct(caught: int, total: int) -> float | None:
@@ -634,7 +638,16 @@ class Pipeline:
                 self.steps_run.append(self._current)
                 step_started = time.monotonic()
                 self.progress(f"{step}...")
-                getattr(self, f"step_{step}")()
+                try:
+                    getattr(self, f"step_{step}")()
+                except AiProviderError as exc:
+                    # A step that adds to a working file can fail alone (a timeout, a refused
+                    # answer): keep the file and go on. Without a file there is nothing to add to.
+                    if step in REQUIRED_STEPS or self.tests is None:
+                        raise
+                    self._current.note = f"skipped: {exc}"
+                    self.notes.append(f"{step} skipped: {str(exc)[:200]}")
+                    self.progress(f"{step} skipped: {exc}")
                 self._current.seconds = round(time.monotonic() - step_started, 1)
                 self.progress(
                     f"{step}: {self._current.calls} call(s), {self._current.tokens:,} tokens"
