@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
-import { fitted, formatTokens, TestWritingPage, tokenTicks } from "./TestWritingPage";
+import { fitted, formatTokens, logTicks, TestWritingPage, tokenTicks, zoomedView } from "./TestWritingPage";
 
 const CURVE = {"target": null, "runs": 3, "baseline": 18.0, "levels": [{"name": "quick", "standard": true, "runs": 3, "tokens": 14200, "quality": 64.0, "cost_usd": null}, {"name": "balanced", "standard": true, "runs": 3, "tokens": 41500, "quality": 78.0, "cost_usd": null}, {"name": "max", "standard": true, "runs": 3, "tokens": 96000, "quality": 85.0, "cost_usd": null}], "fit": {"baseline": 18.0, "scale": 3548.1, "power": 0.5123}, "lines": [{"id": "tw_example0", "created_at": "2026-12-04T00:00:00+00:00", "target": "app/cart.py", "level": "max", "model": "made-up example, not a real AI answer", "source": "example", "quality": 85.0, "tokens": 96000, "doubts": 0, "points": [{"tokens": 0, "quality": 18.0, "after": "baseline", "level": null}, {"tokens": 14200, "quality": 64.0, "after": "quick", "level": "quick"}, {"tokens": 41500, "quality": 78.0, "after": "balanced", "level": "balanced"}, {"tokens": 96000, "quality": 85.0, "after": "max", "level": "max"}]}, {"id": "tw_example1", "created_at": "2026-12-04T00:00:00+00:00", "target": "app/pricing.py", "level": "max", "model": "made-up example, not a real AI answer", "source": "example", "quality": 83.0, "tokens": 131000, "doubts": 1, "points": [{"tokens": 0, "quality": 9.0, "after": "baseline", "level": null}, {"tokens": 19800, "quality": 58.0, "after": "quick", "level": "quick"}, {"tokens": 55300, "quality": 74.0, "after": "balanced", "level": "balanced"}, {"tokens": 131000, "quality": 83.0, "after": "max", "level": "max"}]}, {"id": "tw_example2", "created_at": "2026-12-04T00:00:00+00:00", "target": "app/auth.py", "level": "max", "model": "made-up example, not a real AI answer", "source": "example", "quality": 88.0, "tokens": 88500, "doubts": 0, "points": [{"tokens": 0, "quality": 30.0, "after": "baseline", "level": null}, {"tokens": 11900, "quality": 71.0, "after": "quick", "level": "quick"}, {"tokens": 36400, "quality": 82.0, "after": "balanced", "level": "balanced"}, {"tokens": 88500, "quality": 88.0, "after": "max", "level": "max"}]}], "selected": "balanced", "selected_from": "default", "level_definitions": [{"name": "quick", "title": "Quick", "when": "every commit: the cheap steps, most of the gain", "steps": ["spec", "context", "examples", "write", "run_repair", "trust"]}, {"name": "balanced", "title": "Balanced", "when": "pull requests: adds a review and a coverage pass", "steps": ["spec", "context", "examples", "write", "run_repair", "trust", "self_review", "reviewer", "coverage"]}, {"name": "max", "title": "Max", "when": "before a release: adds the planted-bug passes", "steps": ["spec", "context", "examples", "write", "run_repair", "trust", "self_review", "reviewer", "coverage", "mutation", "attempts", "second_round"]}], "step_definitions": [{"id": "spec", "title": "Spec list", "what": "Turn the spec, ticket or the code's docstrings into a numbered list of behaviours.", "calls_model": true}, {"id": "context", "title": "Context packing", "what": "Give the model the file, its public names and the tests that already import it.", "calls_model": false}, {"id": "examples", "title": "Examples", "what": "Show one or two existing tests from the project so new tests match its style.", "calls_model": false}, {"id": "write", "title": "Write", "what": "Write one test file covering every behaviour on the list.", "calls_model": true}, {"id": "run_repair", "title": "Run and repair", "what": "Run the tests; for each failure decide whether the test or the code is wrong. Wrong tests are fixed; tests that show a likely bug stay red and are listed as doubts.", "calls_model": true}, {"id": "trust", "title": "Trust checks", "what": "Find tests with no assertion, constant assertions, new skips and swallowed errors, and fix them (calls the model only when something is found).", "calls_model": true}, {"id": "self_review", "title": "Self-review", "what": "Reread the tests against the spec list and fill the gaps.", "calls_model": true}, {"id": "reviewer", "title": "Reviewer model", "what": "A second model (or a second role) names bugs that would slip past the tests; the writer adds tests for them.", "calls_model": true}, {"id": "coverage", "title": "Coverage", "what": "Add tests for the lines and branches no test runs.", "calls_model": true}, {"id": "mutation", "title": "Planted bugs", "what": "Plant small bugs in the code and add tests for the ones no test catches (only half of the planted bugs; the other half is kept for the score).", "calls_model": true}, {"id": "attempts", "title": "More attempts", "what": "Write two more suites from scratch and keep the tests from them that catch bugs the suite misses.", "calls_model": true}, {"id": "second_round", "title": "Second round", "what": "Run the reviewer, coverage and planted-bug steps once more on what is left.", "calls_model": true}], "targets": ["app/auth.py", "app/cart.py", "app/pricing.py"]};
 
@@ -29,6 +29,17 @@ describe("TestWritingPage", () => {
     expect(tokenTicks(120_000, [5, 4])).toEqual([0, 30_000, 60_000, 90_000, 120_000]);
   });
 
+  it("zooms onto the range where the levels differ", () => {
+    const view = zoomedView([89.7, 93.1, 93.1], [25_000, 69_000, 354_000], 400_000);
+    expect(view.yMin).toBeGreaterThanOrEqual(80);
+    expect(view.yMin).toBeLessThan(89.7);
+    expect(view.yTicks[view.yTicks.length - 1]).toBe(100);
+    expect(view.logX).toBe(true);
+    expect(view.tMin).toBe(10_000);
+    expect(logTicks(10_000, 400_000, 7)).toEqual([10_000, 20_000, 50_000, 100_000, 200_000]);
+    expect(zoomedView([], [], 100_000)).toMatchObject({ yMin: 0, logX: false });
+  });
+
   it("draws the level points and makes the picked one the default", async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -43,7 +54,10 @@ describe("TestWritingPage", () => {
 
     const maxPoint = await screen.findByRole("button", { name: /^max: quality 85/ });
     expect(screen.getByRole("button", { name: /^quick: quality 64/ })).toBeInTheDocument();
+    expect(screen.getByText(/existing tests: 18 \(below the zoomed range\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show from 0" }));
     expect(screen.getByText("existing tests 18")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Zoom on the differences" }));
     fireEvent.click(maxPoint);
     expect(screen.getByRole("radio", { name: /Max/ })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(screen.getByRole("button", { name: "Make max the default" }));

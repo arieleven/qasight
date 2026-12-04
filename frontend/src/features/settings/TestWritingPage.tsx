@@ -102,6 +102,41 @@ function isLevelName(name: string): name is LevelName {
   return name === "quick" || name === "balanced" || name === "max";
 }
 
+type View = { yMin: number; yTicks: number[]; logX: boolean; tMin: number };
+
+/**
+ * The zoomed axes: quality from a round number just under the lowest level point to 100,
+ * tokens on a log scale from a round number under the cheapest point. With no points
+ * (or zoom off) it is the full 0 to 100, 0 to max view.
+ */
+export function zoomedView(qualities: number[], tokens: number[], maxTokens: number): View {
+  if (!qualities.length) return { yMin: 0, yTicks: [0, 25, 50, 75, 100], logX: false, tMin: 0 };
+  const low = Math.min(...qualities);
+  const gap = Math.max(100 - low, 4);
+  const raw = Math.max(0, low - gap * 0.6);
+  const step = [1, 2, 5, 10, 25].find((s) => (100 - Math.floor(raw / s) * s) / s <= 6) ?? 25;
+  const yMin = Math.max(0, Math.floor(raw / step) * step);
+  const yTicks: number[] = [];
+  for (let t = yMin; t <= 100 + 1e-9; t += step) yTicks.push(Math.round(t * 10) / 10);
+  const cheapest = Math.max(1, Math.min(...tokens.filter((t) => t > 0)));
+  const tMin = 10 ** Math.floor(Math.log10(cheapest * 0.7));
+  const logX = Number.isFinite(cheapest) && maxTokens / tMin > 3;
+  return { yMin, yTicks, logX, tMin };
+}
+
+/** 1-2-5 ticks between *min* and *max* on a log scale, at most about *count* of them. */
+export function logTicks(min: number, max: number, count: number): number[] {
+  const all: number[] = [];
+  for (let e = Math.floor(Math.log10(min)); 10 ** e <= max; e++) {
+    for (const m of [1, 2, 5]) {
+      const t = m * 10 ** e;
+      if (t >= min && t <= max) all.push(t);
+    }
+  }
+  if (all.length <= count) return all;
+  return all.filter((t) => String(t).startsWith("1"));
+}
+
 /**
  * Tokens on x, quality on y. Each recorded run is a faint line; each level is a
  * point at its median, and the fitted curve shows the gains getting smaller as it
@@ -114,12 +149,14 @@ function CurveChart({
   series,
   active,
   picked,
-  onPick
+  onPick,
+  zoom
 }: {
   series: Series[];
   active: string;
   picked: string;
   onPick: (model: string, level: string) => void;
+  zoom: boolean;
 }) {
   const W = useChartWidth();
   const innerW = W - PAD.left - PAD.right;
@@ -133,24 +170,42 @@ function CurveChart({
       1
     ) * 1.08
   );
-  const x = (t: number) => PAD.left + (t / maxTokens) * innerW;
-  const y = (q: number) => PAD.top + innerH - (Math.max(0, Math.min(100, q)) / 100) * innerH;
+  const measuredOf = (s: Series) => s.levels.filter((l) => l.quality !== null && l.quality !== undefined);
+  const levelPoints = series.flatMap((s) => measuredOf(s).filter((l) => l.standard));
+  // Zoomed: quality from just under the lowest level to 100, tokens on a log scale, so the
+  // differences between levels and models fill the chart. The existing-tests point (0 tokens,
+  // usually far below) becomes a marker at the bottom-left corner.
+  const view = zoomedView(
+    zoom ? levelPoints.map((l) => l.quality as number) : [],
+    zoom ? levelPoints.map((l) => l.tokens) : [],
+    maxTokens
+  );
+  const x = (t: number) =>
+    view.logX
+      ? PAD.left + (Math.log(Math.max(t, view.tMin) / view.tMin) / Math.log(maxTokens / view.tMin)) * innerW
+      : PAD.left + (t / maxTokens) * innerW;
+  const y = (q: number) =>
+    PAD.top + innerH - ((Math.max(view.yMin, Math.min(100, q)) - view.yMin) / (100 - view.yMin)) * innerH;
   const curves = useMemo(
     () =>
       series.map((s) => {
         if (!s.fit) return null;
         const steps = 60;
         return Array.from({ length: steps + 1 }, (_, i) => {
-          const t = (i / steps) * maxTokens;
+          const t = view.logX
+            ? view.tMin * Math.pow(maxTokens / view.tMin, i / steps)
+            : (i / steps) * maxTokens;
           return `${i === 0 ? "M" : "L"}${x(t).toFixed(1)},${y(fitted(s.fit as Fit, t)).toFixed(1)}`;
         }).join(" ");
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [series, maxTokens, W]
+    [series, maxTokens, W, view.logX, view.tMin, view.yMin]
   );
-  const xTicks = tokenTicks(maxTokens, W === NARROW ? [3, 2] : [5, 4, 6, 3, 2]);
-  const yTicks = [0, 25, 50, 75, 100];
-  const measuredOf = (s: Series) => s.levels.filter((l) => l.quality !== null && l.quality !== undefined);
+  const xTicks = view.logX
+    ? logTicks(view.tMin, maxTokens, W === NARROW ? 4 : 7)
+    : tokenTicks(maxTokens, W === NARROW ? [3, 2] : [5, 4, 6, 3, 2]);
+  const yTicks = view.yTicks;
+  const baselineHidden = main.baseline !== null && (view.logX || main.baseline < view.yMin);
   const describe = series
     .map(
       (s) =>
@@ -219,7 +274,10 @@ function CurveChart({
         line.points.length > 1 ? (
           <polyline
             key={line.id ?? index}
-            points={line.points.map((p) => `${x(p.tokens).toFixed(1)},${y(p.quality).toFixed(1)}`).join(" ")}
+            points={line.points
+              .filter((p) => !view.logX || p.tokens > 0)
+              .map((p) => `${x(p.tokens).toFixed(1)},${y(p.quality).toFixed(1)}`)
+              .join(" ")}
             fill="none"
             className="stroke-white/15"
             pointerEvents="none"
@@ -233,7 +291,7 @@ function CurveChart({
       {order.map((s) => {
         const isMain = s.model === main.model;
         const pts = [
-          ...(s.baseline !== null ? [{ tokens: 0, quality: s.baseline }] : []),
+          ...(s.baseline !== null && !view.logX ? [{ tokens: 0, quality: s.baseline }] : []),
           ...measuredOf(s)
             .filter((l) => l.standard)
             .map((l) => ({ tokens: l.tokens, quality: l.quality as number }))
@@ -264,13 +322,18 @@ function CurveChart({
         );
       })}
 
-      {main.baseline !== null ? (
+      {main.baseline !== null && !baselineHidden ? (
         <g pointerEvents="none">
           <circle cx={x(0)} cy={y(main.baseline)} r={5} className="fill-ink-300" />
           <text x={x(0) + 9} y={y(main.baseline) + 16} className="fill-ink-300" fontSize={12}>
             existing tests {main.baseline}
           </text>
         </g>
+      ) : null}
+      {main.baseline !== null && baselineHidden ? (
+        <text x={PAD.left + 6} y={PAD.top + innerH - 8} className="fill-ink-300" fontSize={12} pointerEvents="none">
+          existing tests: {main.baseline} (below the zoomed range)
+        </text>
       ) : null}
 
       {order.map((s) => {
@@ -352,6 +415,7 @@ export function TestWritingPage() {
   const [target, setTarget] = useState<string>("");
   const [picked, setPicked] = useState<string | null>(null);
   const [pickedModel, setPickedModel] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(true);
   const query = useQuery({
     queryKey: ["test-writing-curve", target],
     queryFn: () => apiClient.getWriteTestsCurve(target || undefined)
@@ -440,8 +504,9 @@ export function TestWritingPage() {
                   Quality is the share of planted bugs the tests catch. Each step costs more tokens and adds less, so the
                   curve flattens toward 100. Pick a point to see what it runs.
                 </p>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 {multi ? (
-                  <div role="radiogroup" aria-label="Model" className="mb-3 flex flex-wrap gap-2">
+                  <div role="radiogroup" aria-label="Model" className="flex flex-wrap gap-2">
                     {series.map((s) => (
                       <button
                         key={s.model}
@@ -462,7 +527,18 @@ export function TestWritingPage() {
                       </button>
                     ))}
                   </div>
-                ) : null}
+                ) : (
+                  <span />
+                )}
+                <button
+                  type="button"
+                  aria-pressed={zoom}
+                  onClick={() => setZoom((z) => !z)}
+                  className="rounded-full border border-white/15 px-3 py-1 text-xs font-semibold text-ink-300 hover:text-white"
+                >
+                  {zoom ? "Show from 0" : "Zoom on the differences"}
+                </button>
+                </div>
                 <CurveChart
                   series={series}
                   active={activeModel}
@@ -471,12 +547,13 @@ export function TestWritingPage() {
                     setPickedModel(model);
                     setPicked(level);
                   }}
+                  zoom={zoom}
                 />
                 <p className="mt-2 text-xs text-ink-400">
                   {data.runs} run{data.runs === 1 ? "" : "s"}
                   {data.target ? ` on ${data.target}` : ""}
                   {multi ? ` with ${series.length} models, one curve each` : ""}. Points are medians; faint lines are single
-                  runs{multi ? ` of ${activeModel}` : ""}.
+                  runs{multi ? ` of ${activeModel}` : ""}.{zoom ? " Zoomed: tokens on a log scale, quality from just under the lowest level." : ""}
                 </p>
               </>
             )}
