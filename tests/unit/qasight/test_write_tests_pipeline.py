@@ -425,7 +425,7 @@ def test_api_curve_and_level(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
 
     from qasight.repository.db_config import reset_engine_cache
     from qasight.services.ai.integration_settings import InMemoryAiSettingsStore
-    from qasight_api.dependencies import get_ai_settings_store
+    from qasight_api.routes import test_writing as test_writing_routes
     from qasight_api.main import create_app
 
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'history.db'}")
@@ -443,7 +443,8 @@ def test_api_curve_and_level(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         store.save(_record("max", [10_000, 30_000, 80_000], [60, 75, 82]))
         app = create_app()
         settings = InMemoryAiSettingsStore()
-        app.dependency_overrides[get_ai_settings_store] = lambda: settings
+        # The route's own reference: an earlier test may have reloaded the dependencies module.
+        app.dependency_overrides[test_writing_routes.get_ai_settings_store] = lambda: settings
         client = TestClient(app)
         body = client.get("/api/v1/ai/test-writing/curve").json()
         assert body["selected"] == "balanced" and body["targets"] == ["shop/cart.py"]
