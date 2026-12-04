@@ -17,7 +17,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
-- The `otel` extra caps OpenTelemetry below 1.46: with opentelemetry-api 1.46.0, FastAPI's built-in telemetry fails every API request (`get_logger()` TypeError).
+- The `api` and `otel` extras cap OpenTelemetry below 1.46: with opentelemetry-api 1.46.0, FastAPI's built-in telemetry fails every API request (`get_logger()` TypeError).
 
 ## [1.8.0] - 2026-11-29
 

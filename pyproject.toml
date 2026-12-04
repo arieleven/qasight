@@ -86,6 +86,9 @@ bdd = [
 ]
 api = [
     "fastapi>=0.115.0",
+    # FastAPI 0.165 pulls in opentelemetry-api and calls the get_logger() that 1.46.0 changed,
+    # so every request fails with 1.46.0. Drop the cap once FastAPI catches up.
+    "opentelemetry-api<1.46",
     "uvicorn[standard]>=0.30.0",
     "python-multipart>=0.0.9",
     # [crypto]: RS256 and ES256 ID tokens for single sign-on (qasight_api/oidc.py).
@@ -106,8 +109,7 @@ metrics = [
 ]
 # `otel` reporter and `qasight otel`: runs as OpenTelemetry traces over OTLP/HTTP.
 # For OTLP/gRPC also install opentelemetry-exporter-otlp-proto-grpc.
-# Capped below 1.46: FastAPI 0.165's built-in telemetry calls the old get_logger() and
-# every request fails with opentelemetry-api 1.46.0.
+# Capped below 1.46 for the same reason as the `api` extra.
 otel = [
     "opentelemetry-api>=1.27.0,<1.46",
     "opentelemetry-sdk>=1.27.0,<1.46",
