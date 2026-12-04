@@ -273,7 +273,7 @@ def test_the_demo_fills_empty_ai_and_release_pages_with_marked_examples(
     data = out / "data"
 
     manifest = json.loads((data / "manifest.json").read_text())
-    assert manifest["examples"] == ["ai-review", "ai-summary", "ask", "releases"]
+    assert manifest["examples"] == ["ai-review", "ai-summary", "ask", "releases", "test-writing"]
 
     run_id = manifest["latest_run_id"]
     summary = json.loads((data / "runs" / run_id / "ai-summary.json").read_text())

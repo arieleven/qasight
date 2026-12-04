@@ -39,6 +39,12 @@ class AiGenerationResult:
     finish_reason: str | None = None
     usage_input_tokens: int | None = None
     usage_output_tokens: int | None = None
+    # Prompt caching, where the provider reports it (Claude Code does): tokens written to
+    # and read from the cache, not counted in ``usage_input_tokens``.
+    usage_cache_write_tokens: int | None = None
+    usage_cache_read_tokens: int | None = None
+    # What the call would cost at API prices, where the provider reports it.
+    cost_usd: float | None = None
 
 
 class AiProviderError(RuntimeError):

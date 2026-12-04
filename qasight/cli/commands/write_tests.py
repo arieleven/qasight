@@ -1,0 +1,304 @@
+"""``qasight write-tests`` — write tests for a Python file with a staged pipeline.
+
+``--quality quick|balanced|max`` picks how many steps run (more steps, more
+tokens, higher quality, less gain per token); ``--plan`` shows the steps
+without calling a model; ``--curve`` prints the recorded cost and quality
+curve. The model is the one ``qasight ai setup`` set, else the Claude Code CLI
+with its own login, so no API key is needed. See
+:mod:`qasight.services.test_writing`.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from dataclasses import replace
+from pathlib import Path
+from typing import Any, cast
+
+import typer
+
+from qasight.cli.output_mode import wants_json
+from qasight.engine.exit_codes import EngineExitCode
+
+# Test writing answers are long; give the model more time than a failure summary.
+MIN_TIMEOUT_S = 600.0
+
+
+def _fail(message: str, code: EngineExitCode, as_json: bool) -> typer.Exit:
+    if as_json:
+        typer.echo(json.dumps({"error": message, "exit_code": int(code)}))
+    else:
+        typer.echo(message, err=True)
+    return typer.Exit(int(code))
+
+
+def _providers(
+    provider: str | None, model: str | None, reviewer_model: str | None
+) -> tuple[Any, Any]:
+    from qasight.services.ai import build_ai_provider
+    from qasight.services.ai.cli_settings import PROVIDERS, detect_settings, settings_store
+    from qasight.services.ai.integration_settings import AiIntegrationSettings
+    from qasight.services.ai.provider_base import AiProviderName
+
+    settings = settings_store().get()
+    if provider:
+        name = provider.strip().lower()
+        if name not in PROVIDERS:
+            raise typer.BadParameter(f"pick one of {', '.join(PROVIDERS)}", param_hint="--provider")
+        if name != settings.provider:
+            if name not in ("claude_code", "openai") and not model:
+                raise typer.BadParameter("name the model with --model", param_hint="--provider")
+            settings = AiIntegrationSettings(
+                provider=cast(AiProviderName, name),
+                model="" if name == "claude_code" else AiIntegrationSettings().model,
+            )
+    elif not settings.enabled:
+        found = detect_settings()
+        if found is None:
+            raise RuntimeError(
+                "No model to write tests with: install the Claude Code CLI and sign in "
+                "(no API key needed), or run `qasight ai setup`."
+            )
+        settings = found.settings
+    settings = replace(
+        settings,
+        enabled=True,
+        model=model if model is not None else settings.model,
+        timeout_s=max(settings.timeout_s, MIN_TIMEOUT_S),
+        max_output_tokens=16_000,
+    )
+    writer = build_ai_provider(
+        config=settings.to_provider_config(), runtime_api_key=settings.runtime_api_key
+    )
+    reviewer = None
+    if reviewer_model:
+        reviewer = build_ai_provider(
+            config=replace(settings, model=reviewer_model).to_provider_config(),
+            runtime_api_key=settings.runtime_api_key,
+        )
+    return writer, reviewer
+
+
+def _curve_text(data: dict[str, Any]) -> str:
+    from qasight.services.test_writing.store import predicted
+
+    if not data["runs"]:
+        return "No test-writing runs recorded yet. Run `qasight write-tests FILE --quality max` to get the curve."
+    lines = [
+        f"Cost and quality curve ({data['runs']} run(s){', ' + data['target'] if data['target'] else ''}):"
+    ]
+    if data["baseline"] is not None:
+        lines.append(f"  existing tests   quality {data['baseline']:>5}   tokens       0")
+    for level in data["levels"]:
+        mark = "  <- default" if level["name"] == data["selected"] else ""
+        lines.append(
+            f"  {level['name']:<16} quality {level['quality']:>5}   tokens {level['tokens']:>7,}   "
+            f"({level['runs']} run(s)){mark}"
+        )
+    if data["fit"]:
+        at = [10_000, 50_000, 200_000]
+        guesses = ", ".join(f"{t:,} tokens -> {predicted(data['fit'], t)}" for t in at)
+        lines.append(f"  fitted curve: {guesses}")
+    lines.append(f"Default level: {data['selected']} ({data['selected_from']}).")
+    return "\n".join(lines)
+
+
+def _result_text(result: dict[str, Any]) -> str:
+    lines: list[str] = []
+    score = result["score"]
+    lines.append(
+        f"Wrote {result['out']} ({score['tests']} tests, {score['passing']} passing) for "
+        f"{result['target']}, level {result['level']}."
+    )
+    if result["quality"] is not None:
+        base = result["baseline"]
+        since = f", up from {base} with the existing tests" if base is not None else ""
+        lines.append(
+            f"Quality {result['quality']}: the tests catch {score['caught']} of {score['mutants']} "
+            f"planted bugs{since}."
+        )
+    cost = f" (about ${result['cost_usd']:.2f} at API prices)" if result.get("cost_usd") else ""
+    lines.append(f"Tokens {result['tokens']['total']:,} in {result['calls']} model call(s){cost}.")
+    curve = [
+        f"{p['after']} {p['quality']} @ {p['tokens']:,}"
+        for p in result["points"]
+        if p["quality"] is not None
+    ]
+    if len(curve) > 1:
+        lines.append("Curve: " + " -> ".join(curve))
+    if result["doubts"]:
+        lines.append("Doubts (tests that may show a real bug; read these):")
+        lines += [f"  {d['test']}: {d['reason']}" for d in result["doubts"]]
+    for note in result.get("notes") or []:
+        lines.append(f"Note: {note}")
+    if result.get("error"):
+        lines.append(f"Stopped early: {result['error']}")
+    lines.append(f"Next: qasight run -- pytest {result['out']}")
+    return "\n".join(lines)
+
+
+def write_tests(  # noqa: PLR0913 - one option per pipeline knob
+    target: str = typer.Argument(None, help="The Python file to write tests for."),
+    quality: str = typer.Option(
+        None,
+        "--quality",
+        "-q",
+        help="quick, balanced or max (default: the level picked on the curve, else balanced).",
+    ),
+    steps: str = typer.Option(
+        None, "--steps", help="Comma-separated step ids to run instead of a level (see --plan)."
+    ),
+    spec: Path = typer.Option(
+        None,
+        "--spec",
+        help="A spec, ticket or docs file the tests should follow.",
+        exists=True,
+        dir_okay=False,
+    ),
+    out: str = typer.Option(
+        None, "--out", help="Test file to write (default: tests/test_<name>_qasight.py)."
+    ),
+    force: bool = typer.Option(False, "--force", help="Replace the test file if it exists."),
+    tests: list[str] = typer.Option(
+        None,
+        "--tests",
+        help="Existing test files to score with (default: those importing the file).",
+    ),
+    provider: str = typer.Option(
+        None, "--provider", help="Override the provider (claude_code needs no key)."
+    ),
+    model: str = typer.Option(None, "--model", help="Model that writes the tests."),
+    reviewer_model: str = typer.Option(
+        None,
+        "--reviewer-model",
+        help="A different model for the reviewer step (default: the same one).",
+    ),
+    python: str = typer.Option(
+        None, "--python", help="Interpreter that runs the tests (default: this one)."
+    ),
+    max_mutants: int = typer.Option(
+        60, "--max-mutants", min=0, help="Planted bugs, half kept for the score."
+    ),
+    park_doubts: bool = typer.Option(
+        False,
+        "--park-doubts",
+        help="Mark doubted tests xfail(strict) so the suite is green (default: leave them red).",
+    ),
+    measure_steps: bool = typer.Option(
+        False, "--measure-steps", help="Score after every step, not only each level."
+    ),
+    plan: bool = typer.Option(
+        False, "--plan", help="Show the steps the level runs; no model call."
+    ),
+    curve: bool = typer.Option(False, "--curve", help="Print the recorded cost and quality curve."),
+    import_file: Path = typer.Option(
+        None,
+        "--import",
+        help="With --curve: add runs from a JSON-lines file first.",
+        exists=True,
+        dir_okay=False,
+    ),
+    no_record: bool = typer.Option(False, "--no-record", help="Don't keep this run for the curve."),
+    json_out: bool = typer.Option(False, "--json", help="Machine-readable output."),
+) -> None:
+    """Write tests for a Python file with a staged pipeline; pick a level on the cost and quality curve.
+
+    Exit codes: 0 written; 1 written, and some tests fail because the code may be
+    wrong (listed as doubts); 2 bad input or no model; 3 the model failed part-way
+    (what was written so far is kept and reported).
+    """
+    from qasight.services.test_writing import levels as levels_mod
+    from qasight.services.test_writing import store
+
+    as_json = wants_json(json_out)
+
+    if curve or import_file:
+        if import_file:
+            saved, problems = store.import_records(store.read_jsonl(import_file))
+            if not as_json:
+                typer.echo(f"Imported {saved} run(s) from {import_file}.", err=True)
+                for problem in problems[:10]:
+                    typer.echo(f"  skipped {problem}", err=True)
+        data = store.curve(target=target)
+        typer.echo(json.dumps(data, indent=2) if as_json else _curve_text(data))
+        return
+
+    if quality is None and steps is None:
+        quality, _where = store.default_level()
+    try:
+        level, chosen = levels_mod.resolve_steps(quality, steps)
+    except levels_mod.LevelError as exc:
+        raise _fail(str(exc), EngineExitCode.INVALID_INPUT, as_json) from None
+
+    if plan:
+        data = {
+            "level": level,
+            "steps": [levels_mod.STEPS_BY_ID[s].__dict__ for s in chosen],
+            "levels": levels_mod.describe_levels(),
+        }
+        if as_json:
+            typer.echo(json.dumps(data, indent=2))
+        else:
+            typer.echo(f"Level {level} runs {len(chosen)} steps:")
+            for step in chosen:
+                info = levels_mod.STEPS_BY_ID[step]
+                typer.echo(f"  {step:<13} {info.what}")
+        return
+
+    if not target:
+        raise _fail(
+            "Name the Python file to write tests for: qasight write-tests src/app/cart.py",
+            EngineExitCode.INVALID_INPUT,
+            as_json,
+        )
+
+    from qasight.project_root import find_project_root
+    from qasight.services.ai.provider_base import AiProviderError
+    from qasight.services.test_writing.context import TargetError
+    from qasight.services.test_writing.pipeline import Options, Pipeline, PipelineError
+    from qasight.services.test_writing.runner import Runner
+
+    try:
+        writer, reviewer = _providers(provider, model, reviewer_model)
+    except (RuntimeError, ValueError, AiProviderError) as exc:
+        raise _fail(str(exc), EngineExitCode.INVALID_INPUT, as_json) from None
+
+    root = find_project_root(Path.cwd())
+    options = Options(
+        target=target,
+        root=root,
+        level=level,
+        steps=chosen,
+        spec_text=spec.read_text(encoding="utf-8") if spec else None,
+        out=out,
+        force=force,
+        max_mutants=max_mutants,
+        park_doubts=park_doubts,
+        measure_steps=measure_steps,
+        tests=tuple(tests or ()),
+    )
+
+    def progress(message: str) -> None:
+        print(f"[write-tests] {message}", file=sys.stderr, flush=True)  # noqa: T201
+
+    with Runner(root, python=python) as runner:
+        pipeline = Pipeline(
+            options, writer=writer, reviewer=reviewer, runner=runner, progress=progress
+        )
+        try:
+            result = pipeline.run().to_dict()
+        except (TargetError, PipelineError) as exc:
+            raise _fail(str(exc), EngineExitCode.INVALID_INPUT, as_json) from None
+
+    if not no_record and result["points"]:
+        try:
+            store.save(result)
+        except Exception as exc:  # noqa: BLE001 - the tests are written either way
+            result.setdefault("notes", []).append(f"not recorded for the curve: {exc}")
+    result["next"] = f"qasight run -- pytest {result['out']}"
+    typer.echo(json.dumps(result, indent=2) if as_json else _result_text(result))
+    if result.get("error"):
+        raise typer.Exit(int(EngineExitCode.INFRA_FAILURE))
+    if result["doubts"] and not park_doubts:
+        raise typer.Exit(int(EngineExitCode.DOMAIN_FAILURE))

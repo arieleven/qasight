@@ -159,6 +159,7 @@ def _register_commands() -> None:
     from qasight.cli.commands import users as users_cmd
     from qasight.cli.commands import version as version_cmd
     from qasight.cli.commands import watch as watch_mod
+    from qasight.cli.commands import write_tests as write_tests_mod
 
     # Merged commands: the new home of each old top-level command.
     ci_mod.app.command(
@@ -311,6 +312,15 @@ def _register_commands() -> None:
             "More: AI",
         ),
         group=True,
+    )
+    _add(
+        write_tests_mod.write_tests,
+        CommandSpec(
+            "write-tests",
+            "Write tests for a Python file with a staged pipeline; pick quick, balanced or max on "
+            "the cost and quality curve (no API key with Claude Code).",
+            "More: AI",
+        ),
     )
     _add(
         export_mod.export,

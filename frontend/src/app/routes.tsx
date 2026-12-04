@@ -94,6 +94,10 @@ export const routes = [
         lazy: () => import("../features/settings/AIIntegrationSettingsPage").then((m) => ({ Component: m.AIIntegrationSettingsPage }))
       },
       {
+        path: "settings/test-writing",
+        lazy: () => import("../features/settings/TestWritingPage").then((m) => ({ Component: m.TestWritingPage }))
+      },
+      {
         path: "*",
         element: <NotFoundPage />
       }

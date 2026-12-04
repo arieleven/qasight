@@ -12,6 +12,7 @@ the project already keeps::
       redact: {enabled: true, patterns: ["secret-[0-9]+"]}
       publish: true          # in CI, run/ingest publish the result (comment, summary)
       run_news: true         # end each run with what's new
+      write_tests: {quality: balanced}   # default level of `qasight write-tests`
 
 Each key maps to the ``TESTO_*`` variable the code already reads, so nothing
 else changes: the value is put in the environment only when that variable isn't
@@ -86,6 +87,12 @@ SETTINGS: Final[tuple[SettingKey, ...]] = (
         "In CI, run/ingest publish the result (PR comment, job summary, alerts).",
     ),
     SettingKey(("run_news",), "TESTO_RUN_NEWS", "bool", "End each run with what's new."),
+    SettingKey(
+        ("write_tests", "quality"),
+        "TESTO_WRITE_TESTS_QUALITY",
+        "text",
+        "Default level of `qasight write-tests`: quick, balanced or max.",
+    ),
 )
 
 

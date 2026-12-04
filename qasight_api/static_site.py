@@ -32,6 +32,7 @@ The layout it writes is the contract shared with ``static-backend.ts``:
     data/manifest.json                     provenance + the exported run ids
     data/health.json                       GET /api/v1/health/ready
     data/ai-config.json                    GET /api/v1/ai/config/status
+    data/test-writing/curve.json           GET /api/v1/ai/test-writing/curve
     data/cycles.json                       GET /api/v1/cycles (cycles that ran)
     data/cycles/<name>.json                GET /api/v1/cycles/{name}
     data/flaky/<name>.json                 GET /api/v1/analytics/flaky?cycle={name}
@@ -468,9 +469,26 @@ class Exporter:
     def export_misc(self) -> None:
         self._dump("/api/v1/health/ready", "health.json")
         self._dump("/api/v1/ai/config/status", "ai-config.json")
+        self.export_test_writing()
         if self.demo_resources:
             self.seed_demo_resources()
         self._dump("/api/v1/resources", "resources.json")
+
+    def export_test_writing(self) -> None:
+        """The test-writing curve; in the demo, made-up runs when it recorded none."""
+        curve = self._get("/api/v1/ai/test-writing/curve")
+        if curve is None:
+            return
+        if self.demo and not curve.get("runs"):
+            from qasight.services.test_writing.store import curve as build_curve
+            from qasight_api.demo_examples import example_test_writing_records
+
+            records = example_test_writing_records()
+            curve = build_curve(records=records) | {
+                "targets": sorted({r["target"] for r in records})
+            }
+            self.examples.add("test-writing")
+        self._write("test-writing/curve.json", curve)
 
     def seed_demo_resources(self) -> None:
         """Made-up pools and leases (``qasight lease demo``), so the Resources page has content.

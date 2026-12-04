@@ -1,0 +1,468 @@
+"""``qasight write-tests``: levels, planted bugs, trust checks, the pipeline and the curve."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from sqlalchemy import create_engine
+from typer.testing import CliRunner
+
+from qasight.services.ai.provider_base import AiGenerationRequest, AiGenerationResult
+from qasight.services.test_writing import checks, levels, store
+from qasight.services.test_writing.context import (
+    TargetError,
+    extract_code,
+    fenced,
+    find_related_tests,
+    load_target,
+)
+from qasight.services.test_writing.mutation import (
+    BACKUP_SUFFIX,
+    make_mutants,
+    planted,
+    restore_leftover,
+)
+from qasight.services.test_writing.pipeline import Options, Pipeline
+from qasight.services.test_writing.runner import Runner
+
+pytestmark = pytest.mark.tier_fast
+
+CART = '''"""A tiny cart."""
+
+
+def line_total(price: float, qty: int) -> float:
+    """Price times quantity; quantity must be at least 1."""
+    if qty < 1:
+        raise ValueError("qty must be >= 1")
+    return price * qty
+
+
+def is_free_shipping(total: float) -> bool:
+    """Free shipping from 100 up."""
+    return total >= 100
+'''
+
+FIRST = """import pytest
+
+from shop.cart import is_free_shipping, line_total
+
+
+def test_line_total():
+    assert line_total(2.5, 2) == 5.0
+
+
+def test_zero_qty():
+    with pytest.raises(ValueError):
+        line_total(1.0, 0)
+
+
+def test_free_shipping_wrong():
+    assert is_free_shipping(100) is False
+"""
+
+FIXED = FIRST.replace(
+    "assert is_free_shipping(100) is False",
+    "assert is_free_shipping(100) is True\n    assert is_free_shipping(99.99) is False",
+)
+
+
+class FakeModel:
+    """Answers each prompt by its first words, like the real model would for that step."""
+
+    provider_name = "claude_code"
+    model = "fake"
+
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+
+    def generate(self, request: AiGenerationRequest) -> AiGenerationResult:
+        prompt = request.prompt
+        self.prompts.append(prompt)
+        if prompt.startswith("List the behaviours"):
+            text = "1. line_total(2, 3) == 6\n2. free shipping from 100"
+        elif prompt.startswith("These tests fail"):
+            text = '```json\n{"doubts": []}\n```\n\n```python\n' + FIXED + "```"
+        elif prompt.startswith("You are reviewing"):
+            text = "- nothing checks a quantity of exactly 1"
+        elif prompt.startswith("Write a pytest"):
+            text = "Here you go:\n```python\n" + FIRST + "```"
+        else:
+            text = "```python\n" + FIXED + "```"
+        return AiGenerationResult(
+            text=text,
+            provider="claude_code",
+            model="fake",
+            usage_input_tokens=100,
+            usage_output_tokens=50,
+            usage_cache_write_tokens=10,
+            usage_cache_read_tokens=1000,
+            cost_usd=0.002,
+        )
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    (tmp_path / "shop").mkdir()
+    (tmp_path / "shop" / "__init__.py").write_text("")
+    (tmp_path / "shop" / "cart.py").write_text(CART)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_cart_old.py").write_text(
+        "from shop.cart import line_total\n\n\ndef test_old():\n    assert line_total(2.0, 3) == 6.0\n"
+    )
+    (tmp_path / "pyproject.toml").write_text('[tool.pytest.ini_options]\npythonpath = ["."]\n')
+    return tmp_path
+
+
+# --- levels -------------------------------------------------------------------
+
+
+def test_levels_are_prefixes_of_one_order() -> None:
+    quick, balanced, maxed = (levels.LEVELS_BY_NAME[n].steps for n in ("quick", "balanced", "max"))
+    assert balanced[: len(quick)] == quick and maxed[: len(balanced)] == balanced
+    assert maxed == levels.STEP_IDS
+    assert levels.LEVEL_ENDS == {"trust": "quick", "coverage": "balanced", "second_round": "max"}
+
+
+def test_resolve_steps() -> None:
+    assert levels.resolve_steps("Quick", None) == ("quick", levels.LEVELS_BY_NAME["quick"].steps)
+    assert levels.resolve_steps(None, None)[0] == "balanced"
+    # --steps keeps the pipeline's order and always writes.
+    assert levels.resolve_steps("max", "mutation,spec") == ("custom", ("spec", "write", "mutation"))
+    with pytest.raises(levels.LevelError, match="unknown quality level"):
+        levels.resolve_steps("ultra", None)
+    with pytest.raises(levels.LevelError, match="unknown step"):
+        levels.resolve_steps(None, "spec,magic")
+
+
+# --- planted bugs ---------------------------------------------------------------
+
+
+def test_mutants_are_stable_and_split_in_half() -> None:
+    first = make_mutants(CART, salt="shop/cart.py")
+    again = make_mutants(CART, salt="shop/cart.py")
+    assert [m.description for m in first] == [m.description for m in again]
+    assert [m.held_out for m in first] == [m.held_out for m in again]
+    held = sum(m.held_out for m in first)
+    assert abs(held - (len(first) - held)) <= 1
+    kinds = {m.kind for m in first}
+    assert {"compare", "return", "constant"} <= kinds
+    assert any(m.description.endswith("< -> <=") for m in first)
+    # Docstrings are never changed.
+    assert all("Free shipping" in m.source for m in first)
+
+
+def test_max_mutants_caps_the_sample() -> None:
+    assert len(make_mutants(CART, max_mutants=3)) == 3
+
+
+def test_planted_always_restores(tmp_path: Path) -> None:
+    path = tmp_path / "m.py"
+    path.write_text("x = 1\n")
+    with pytest.raises(RuntimeError), planted(path, "x = 2"):
+        assert path.read_text() == "x = 2\n"
+        assert (tmp_path / f"m.py{BACKUP_SUFFIX}").is_file()
+        raise RuntimeError("boom")
+    assert path.read_text() == "x = 1\n"
+    assert not (tmp_path / f"m.py{BACKUP_SUFFIX}").exists()
+
+
+def test_restore_leftover_after_a_killed_run(tmp_path: Path) -> None:
+    path = tmp_path / "m.py"
+    path.write_text("x = 2  # mutant\n")
+    (tmp_path / f"m.py{BACKUP_SUFFIX}").write_text("x = 1\n")
+    assert restore_leftover(path) is True
+    assert path.read_text() == "x = 1\n"
+    assert restore_leftover(path) is False
+
+
+# --- trust checks and doubts ------------------------------------------------------
+
+
+def test_find_problems() -> None:
+    source = """import pytest
+
+
+def test_nothing():
+    run()
+
+
+@pytest.mark.skip(reason="later")
+def test_skipped():
+    assert 1 == 1
+
+
+def test_constant():
+    assert True
+
+
+def test_swallow():
+    try:
+        assert f() == 2
+    except Exception:
+        pass
+
+
+@pytest.mark.xfail(strict=True, reason="qasight-doubt: code returns 3")
+def test_parked():
+    assert f() == 2
+
+
+def test_raises():
+    with pytest.raises(ValueError):
+        f(-1)
+"""
+    found = {(p.test, p.problem) for p in checks.find_problems(source)}
+    assert ("test_nothing", "has no assertion") in found
+    assert ("test_skipped", "is skipped") in found
+    assert ("test_constant", "asserts a constant") in found
+    assert ("test_swallow", "swallows an exception (except: pass)") in found
+    assert not any(test in ("test_parked", "test_raises") for test, _ in found)
+
+
+def test_park_marks_and_imports() -> None:
+    source = '"""Doc."""\nfrom __future__ import annotations\n\n\ndef test_a():\n    assert f() == 2\n\n\ndef test_b():\n    assert 1\n'
+    parked = checks.park(source, {"test_a": "intent says 2, code returns 3"})
+    assert "import pytest" in parked
+    assert parked.index("from __future__") < parked.index("import pytest")
+    assert checks.doubts(parked) == [checks.Doubt("test_a", "intent says 2, code returns 3")]
+    # Parking twice doesn't stack markers.
+    assert checks.park(parked, {"test_a": "again"}).count("qasight-doubt") == 1
+
+
+def test_extract_code_and_json() -> None:
+    answer = 'Sure.\n```json\n{"doubts": [{"test": "t", "reason": "r"}]}\n```\n\n```python\nimport os\n\n\ndef test_x():\n    assert os.sep\n```\n'
+    assert extract_code(answer).startswith("import os")
+    assert json.loads(fenced(answer, "json")[0])["doubts"][0]["test"] == "t"
+    assert extract_code("def test_y():\n    assert 1\n") is not None
+    assert extract_code("no code here") is None
+
+
+def test_target_rules(project: Path) -> None:
+    with pytest.raises(TargetError, match="no such file"):
+        load_target(project, "shop/nope.py")
+    with pytest.raises(TargetError, match="test file"):
+        load_target(project, "tests/test_cart_old.py")
+    target = load_target(project, "shop/cart.py")
+    assert target.module == "shop.cart"
+    assert [p.name for p in find_related_tests(target)] == ["test_cart_old.py"]
+
+
+# --- the pipeline -----------------------------------------------------------------
+
+
+def test_quick_pipeline_end_to_end(project: Path) -> None:
+    model = FakeModel()
+    name, steps = levels.resolve_steps("quick", None)
+    with Runner(project) as runner:
+        result = Pipeline(
+            Options(target="shop/cart.py", root=project, level=name, steps=steps),
+            writer=model,
+            runner=runner,
+        ).run()
+    data = result.to_dict()
+
+    out = project / "tests" / "test_cart_qasight.py"
+    assert data["out"] == "tests/test_cart_qasight.py" and out.read_text() == FIXED
+    # spec, write, one repair; the trust scan found nothing so it made no call.
+    assert [p.split()[0] for p in model.prompts] == ["List", "Write", "These"]
+    assert data["calls"] == 3
+    assert data["tokens"] == {"input": 330, "output": 150, "cache_read": 3000, "total": 480}
+    assert data["cost_usd"] == pytest.approx(0.006)
+    assert [(p["after"], p["level"]) for p in data["points"]] == [
+        ("baseline", None),
+        ("trust", "quick"),
+    ]
+    assert data["points"][1]["tokens"] == 480
+    assert data["quality"] > data["baseline"]
+    assert data["doubts"] == [] and data["error"] is None
+    # The target is untouched after all the planted bugs.
+    assert (project / "shop" / "cart.py").read_text() == CART
+    assert not list(project.rglob(f"*{BACKUP_SUFFIX}"))
+
+
+def test_doubts_stay_red_unless_parked(project: Path) -> None:
+    class Stubborn(FakeModel):
+        def generate(self, request: AiGenerationRequest) -> AiGenerationResult:
+            result = super().generate(request)
+            if request.prompt.startswith("These tests fail"):
+                text = (
+                    '```json\n{"doubts": [{"test": "test_free_shipping_wrong", "reason": "docs say free from 100"}]}\n```\n'
+                    "```python\n" + FIRST + "```"
+                )
+                return AiGenerationResult(
+                    text=text, provider="claude_code", model="fake", usage_input_tokens=1
+                )
+            return result
+
+    for park in (False, True):
+        out = f"tests/test_cart_{park}.py"
+        with Runner(project) as runner:
+            data = (
+                Pipeline(
+                    Options(
+                        target="shop/cart.py",
+                        root=project,
+                        level="custom",
+                        steps=("write", "run_repair"),
+                        out=out,
+                        park_doubts=park,
+                    ),
+                    writer=Stubborn(),
+                    runner=runner,
+                )
+                .run()
+                .to_dict()
+            )
+        assert data["doubts"] == [
+            {"test": "test_free_shipping_wrong", "reason": "docs say free from 100"}
+        ]
+        assert ("qasight-doubt" in (project / out).read_text()) is park
+
+
+def test_refuses_to_overwrite(project: Path) -> None:
+    from qasight.services.test_writing.pipeline import PipelineError
+
+    (project / "tests" / "test_cart_qasight.py").write_text("# mine\n")
+    with Runner(project) as runner, pytest.raises(PipelineError, match="already exists"):
+        Pipeline(
+            Options(target="shop/cart.py", root=project, level="quick", steps=("write",)),
+            writer=FakeModel(),
+            runner=runner,
+        ).run()
+
+
+# --- the curve ----------------------------------------------------------------------
+
+
+def _record(level: str, tokens: list[int], quality: list[float], baseline: float = 20.0) -> dict:
+    names = [None, "quick", "balanced", "max"]
+    points = [{"after": "baseline", "level": None, "tokens": 0, "quality": baseline}]
+    points += [
+        {"after": "x", "level": names[i + 1], "tokens": t, "quality": q}
+        for i, (t, q) in enumerate(zip(tokens, quality, strict=True))
+    ]
+    return {
+        "target": "shop/cart.py",
+        "level": level,
+        "baseline": baseline,
+        "quality": quality[-1],
+        "tokens": {"total": tokens[-1]},
+        "points": points,
+    }
+
+
+def test_curve_medians_and_fit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TESTO_WRITE_TESTS_QUALITY", "quick")
+    engine = create_engine(f"sqlite:///{tmp_path / 'h.db'}")
+    store.save(_record("max", [10_000, 30_000, 80_000], [60, 75, 82]), engine=engine)
+    store.save(_record("max", [12_000, 34_000, 90_000], [64, 79, 86]), engine=engine)
+    saved, problems = store.import_records(
+        [
+            json.dumps(
+                _record("L3", [20_000], [70])
+                | {"points": [{"after": "write", "level": None, "tokens": 20_000, "quality": 70}]}
+            ),
+            "",
+            "not json",
+            "[]",
+        ],
+        engine=engine,
+    )
+    assert saved == 1 and len(problems) == 2
+    data = store.curve(engine=engine)
+    by_name = {lv["name"]: lv for lv in data["levels"]}
+    assert by_name["quick"] == {
+        "name": "quick",
+        "standard": True,
+        "runs": 2,
+        "tokens": 11_000,
+        "quality": 62.0,
+        "cost_usd": None,
+    }
+    assert by_name["max"]["quality"] == 84.0
+    # The imported run's last point counts under its own level label.
+    assert by_name["L3"]["standard"] is False
+    assert [lv["name"] for lv in data["levels"]] == ["quick", "balanced", "max", "L3"]
+    assert data["baseline"] == 20.0 and data["runs"] == 3
+    assert data["fit"]["scale"] > 0 and data["fit"]["power"] > 0
+    # The fitted curve passes near the medians and flattens below 100.
+    assert abs(store.predicted(data["fit"], 11_000) - 62) < 4
+    assert abs(store.predicted(data["fit"], 85_000) - 84) < 4
+    assert store.predicted(data["fit"], 10**9) <= 100.0
+    assert data["selected"] == "quick"
+    assert store.targets(engine=engine) == ["shop/cart.py"]
+
+
+def test_fit_needs_points_between_baseline_and_100() -> None:
+    assert store.fit_curve(100.0, [(1000, 100.0)]) is None
+    assert store.fit_curve(20.0, []) is None
+    one = store.fit_curve(20.0, [(10_000, 60.0)])
+    assert one == {"scale": 10_000.0, "power": 1.0}
+    assert store.predicted({"baseline": 20.0, **one}, 10_000) == 60.0
+
+
+# --- CLI and API -----------------------------------------------------------------------
+
+
+def test_cli_plan_and_bad_level() -> None:
+    from qasight.cli.app import app
+
+    runner = CliRunner()
+    result = runner.invoke(app, ["write-tests", "--plan", "--quality", "quick", "--json"])
+    assert result.exit_code == 0, result.output
+    assert [s["id"] for s in json.loads(result.output)["steps"]] == list(
+        levels.LEVELS_BY_NAME["quick"].steps
+    )
+    bad = runner.invoke(app, ["write-tests", "x.py", "--quality", "ultra", "--json"])
+    assert bad.exit_code == 2
+    assert "unknown quality level" in json.loads(bad.output)["error"]
+
+
+def test_api_curve_and_level(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from qasight.repository.db_config import reset_engine_cache
+    from qasight.services.ai.integration_settings import InMemoryAiSettingsStore
+    from qasight_api.dependencies import get_ai_settings_store
+    from qasight_api.main import create_app
+
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'history.db'}")
+    monkeypatch.setenv("TESTO_API_TOKEN", "tok")
+    monkeypatch.setenv("TESTO_AI_SETTINGS_PATH", "")
+    for name in (
+        "TESTO_AUTH",
+        "TESTO_PROTECT_READS",
+        "TESTO_WRITE_TESTS_QUALITY",
+        "QASIGHT_WRITE_TESTS_QUALITY",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    reset_engine_cache()
+    try:
+        store.save(_record("max", [10_000, 30_000, 80_000], [60, 75, 82]))
+        app = create_app()
+        settings = InMemoryAiSettingsStore()
+        app.dependency_overrides[get_ai_settings_store] = lambda: settings
+        client = TestClient(app)
+        body = client.get("/api/v1/ai/test-writing/curve").json()
+        assert body["selected"] == "balanced" and body["targets"] == ["shop/cart.py"]
+        assert [lv["name"] for lv in body["levels"]] == ["quick", "balanced", "max"]
+        assert client.put("/api/v1/ai/test-writing/level", json={"level": "max"}).status_code == 401
+        resp = client.put(
+            "/api/v1/ai/test-writing/level",
+            json={"level": "max"},
+            headers={"Authorization": "Bearer tok"},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["selected"] == "max" and settings.get().test_writing_level == "max"
+        assert (
+            client.put(
+                "/api/v1/ai/test-writing/level",
+                json={"level": "ultra"},
+                headers={"Authorization": "Bearer tok"},
+            ).status_code
+            == 422
+        )
+    finally:
+        reset_engine_cache()

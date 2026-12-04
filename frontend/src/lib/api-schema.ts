@@ -81,6 +81,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/test-writing/curve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Curve */
+        get: operations["get_curve_api_v1_ai_test_writing_curve_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/test-writing/level": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Level */
+        put: operations["put_level_api_v1_ai_test_writing_level_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/delta": {
         parameters: {
             query?: never;
@@ -4865,6 +4899,133 @@ export interface components {
             /** Username */
             username?: string | null;
         };
+        /** WriteTestsCurveLine */
+        WriteTestsCurveLine: {
+            /** Created At */
+            created_at: string | null;
+            /**
+             * Doubts
+             * @default 0
+             */
+            doubts: number;
+            /** Id */
+            id: string | null;
+            /** Level */
+            level: string | null;
+            /** Model */
+            model: string | null;
+            /** Points */
+            points: components["schemas"]["WriteTestsCurvePoint"][];
+            /** Quality */
+            quality: number | null;
+            /**
+             * Source
+             * @default cli
+             */
+            source: string;
+            /** Target */
+            target: string | null;
+            /**
+             * Tokens
+             * @default 0
+             */
+            tokens: number;
+        };
+        /** WriteTestsCurvePoint */
+        WriteTestsCurvePoint: {
+            /** After */
+            after: string | null;
+            /** Level */
+            level: string | null;
+            /** Quality */
+            quality: number;
+            /** Tokens */
+            tokens: number;
+        };
+        /**
+         * WriteTestsCurveResponse
+         * @description The cost and quality curve of ``qasight write-tests``: tokens on x, quality on y.
+         */
+        WriteTestsCurveResponse: {
+            /** Baseline */
+            baseline: number | null;
+            fit: components["schemas"]["WriteTestsFit"] | null;
+            /** Level Definitions */
+            level_definitions: components["schemas"]["WriteTestsLevelDefinition"][];
+            /** Levels */
+            levels: components["schemas"]["WriteTestsLevelPoint"][];
+            /** Lines */
+            lines: components["schemas"]["WriteTestsCurveLine"][];
+            /** Runs */
+            runs: number;
+            /** Selected */
+            selected: string;
+            /** Selected From */
+            selected_from: string;
+            /** Step Definitions */
+            step_definitions: components["schemas"]["WriteTestsStepDefinition"][];
+            /** Target */
+            target: string | null;
+            /** Targets */
+            targets: string[];
+        };
+        /**
+         * WriteTestsFit
+         * @description ``quality = 100 - (100 - baseline) * (1 + tokens / scale) ** -power``.
+         */
+        WriteTestsFit: {
+            /** Baseline */
+            baseline: number;
+            /** Power */
+            power: number;
+            /** Scale */
+            scale: number;
+        };
+        /** WriteTestsLevelDefinition */
+        WriteTestsLevelDefinition: {
+            /** Name */
+            name: string;
+            /** Steps */
+            steps: string[];
+            /** Title */
+            title: string;
+            /** When */
+            when: string;
+        };
+        /** WriteTestsLevelPoint */
+        WriteTestsLevelPoint: {
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Name */
+            name: string;
+            /** Quality */
+            quality: number | null;
+            /** Runs */
+            runs: number;
+            /** Standard */
+            standard: boolean;
+            /** Tokens */
+            tokens: number;
+        };
+        /** WriteTestsLevelRequest */
+        WriteTestsLevelRequest: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "quick" | "balanced" | "max";
+        };
+        /** WriteTestsStepDefinition */
+        WriteTestsStepDefinition: {
+            /** Calls Model */
+            calls_model: boolean;
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** What */
+            what: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -4978,6 +5139,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiConfigStatusResponse"];
+                };
+            };
+        };
+    };
+    get_curve_api_v1_ai_test_writing_curve_get: {
+        parameters: {
+            query?: {
+                /** @description Only runs on this file. */
+                target?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteTestsCurveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_level_api_v1_ai_test_writing_level_put: {
+        parameters: {
+            query?: {
+                target?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteTestsLevelRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteTestsCurveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

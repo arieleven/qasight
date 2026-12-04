@@ -316,3 +316,7 @@ New note [Agent-Ready Failures and Evidence Checks - 2026-11-28](Specs%20&%20ADR
 ## 2026-12-04: added Agent Trust Checks
 
 New note [Agent Trust Checks - 2026-12-04](Specs%20&%20ADRs/Agent%20Trust%20Checks%20-%202026-12-04.md): the agent-trust pilot built into run warnings, `expect:` rules, a run receipt and a write-tests skill. Linked from the Specs README and the docs site menu.
+
+## 2026-12-04: test-writing pipeline note
+
+Added [Test-Writing Pipeline and Quality Curve - 2026-12-04](Specs%20&%20ADRs/Test-Writing%20Pipeline%20and%20Quality%20Curve%20-%202026-12-04.md), linked from the Specs README and the Agent Context Guide.

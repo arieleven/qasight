@@ -29,6 +29,14 @@ behaviour. One rule removed that: test the intent, and report the mismatch.
    `qasight run --cycle NAME --json`, or `qasight run -- pytest ...` without a config.
    Quote the run id when you report the result.
 
+## For a whole Python file
+
+`qasight write-tests path/to/module.py --json` runs these rules as a pipeline (spec list,
+write, run and repair, trust checks, review, coverage, planted bugs) with your own model
+and reports a quality score and any `doubts`: tests that fail because the code may be
+wrong. Pick `--quality quick` for a small change, `max` before a release. Report each
+doubt as a mismatch; exit code `1` means there are some.
+
 ## Before you report
 
 QASight checks a run against the branch's changes. If the run's `expectations`

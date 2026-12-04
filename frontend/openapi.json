@@ -9569,6 +9569,406 @@
         ],
         "title": "WhoAmIResponse",
         "type": "object"
+      },
+      "WriteTestsCurveLine": {
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "doubts": {
+            "default": 0,
+            "title": "Doubts",
+            "type": "integer"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/WriteTestsCurvePoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "source": {
+            "default": "cli",
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "tokens": {
+            "default": 0,
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "target",
+          "level",
+          "model",
+          "source",
+          "quality",
+          "tokens",
+          "doubts",
+          "points"
+        ],
+        "title": "WriteTestsCurveLine",
+        "type": "object"
+      },
+      "WriteTestsCurvePoint": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "quality": {
+            "title": "Quality",
+            "type": "number"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tokens",
+          "quality",
+          "after",
+          "level"
+        ],
+        "title": "WriteTestsCurvePoint",
+        "type": "object"
+      },
+      "WriteTestsCurveResponse": {
+        "description": "The cost and quality curve of ``qasight write-tests``: tokens on x, quality on y.",
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WriteTestsFit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "level_definitions": {
+            "items": {
+              "$ref": "#/components/schemas/WriteTestsLevelDefinition"
+            },
+            "title": "Level Definitions",
+            "type": "array"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/WriteTestsLevelPoint"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/WriteTestsCurveLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "selected": {
+            "title": "Selected",
+            "type": "string"
+          },
+          "selected_from": {
+            "title": "Selected From",
+            "type": "string"
+          },
+          "step_definitions": {
+            "items": {
+              "$ref": "#/components/schemas/WriteTestsStepDefinition"
+            },
+            "title": "Step Definitions",
+            "type": "array"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "target",
+          "runs",
+          "baseline",
+          "levels",
+          "fit",
+          "lines",
+          "targets",
+          "selected",
+          "selected_from",
+          "level_definitions",
+          "step_definitions"
+        ],
+        "title": "WriteTestsCurveResponse",
+        "type": "object"
+      },
+      "WriteTestsFit": {
+        "description": "``quality = 100 - (100 - baseline) * (1 + tokens / scale) ** -power``.",
+        "properties": {
+          "baseline": {
+            "title": "Baseline",
+            "type": "number"
+          },
+          "power": {
+            "title": "Power",
+            "type": "number"
+          },
+          "scale": {
+            "title": "Scale",
+            "type": "number"
+          }
+        },
+        "required": [
+          "baseline",
+          "scale",
+          "power"
+        ],
+        "title": "WriteTestsFit",
+        "type": "object"
+      },
+      "WriteTestsLevelDefinition": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "when": {
+            "title": "When",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "when",
+          "steps"
+        ],
+        "title": "WriteTestsLevelDefinition",
+        "type": "object"
+      },
+      "WriteTestsLevelPoint": {
+        "properties": {
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "standard": {
+            "title": "Standard",
+            "type": "boolean"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "standard",
+          "runs",
+          "tokens",
+          "quality",
+          "cost_usd"
+        ],
+        "title": "WriteTestsLevelPoint",
+        "type": "object"
+      },
+      "WriteTestsLevelRequest": {
+        "properties": {
+          "level": {
+            "enum": [
+              "quick",
+              "balanced",
+              "max"
+            ],
+            "title": "Level",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level"
+        ],
+        "title": "WriteTestsLevelRequest",
+        "type": "object"
+      },
+      "WriteTestsStepDefinition": {
+        "properties": {
+          "calls_model": {
+            "title": "Calls Model",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "what": {
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "what",
+          "calls_model"
+        ],
+        "title": "WriteTestsStepDefinition",
+        "type": "object"
       }
     }
   },
@@ -9701,6 +10101,118 @@
           }
         },
         "summary": "Get Ai Config Status",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/test-writing/curve": {
+      "get": {
+        "operationId": "get_curve_api_v1_ai_test_writing_curve_get",
+        "parameters": [
+          {
+            "description": "Only runs on this file.",
+            "in": "query",
+            "name": "target",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only runs on this file.",
+              "title": "Target"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteTestsCurveResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Curve",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/test-writing/level": {
+      "put": {
+        "operationId": "put_level_api_v1_ai_test_writing_level_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "target",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WriteTestsLevelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteTestsCurveResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Level",
         "tags": [
           "ai"
         ]

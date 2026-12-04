@@ -83,6 +83,7 @@ export type TestHistoryResponse = Schemas["TestHistoryResponse"];
 export type AttachmentItem = Schemas["AttachmentItem"];
 
 export type AiConfigStatus = Schemas["AiConfigStatusResponse"];
+export type WriteTestsCurve = Schemas["WriteTestsCurveResponse"];
 export type UpdateAiConfigRequest = Schemas["AiConfigUpdateRequest"];
 export type AiSummaryResponse = Schemas["AiSummaryResponse"];
 
@@ -421,6 +422,17 @@ export const apiClient = {
     return api<AiConfigStatus>("/api/v1/ai/config", {
       method: "PUT",
       body: JSON.stringify(payload)
+    });
+  },
+  getWriteTestsCurve(target?: string): Promise<WriteTestsCurve> {
+    const query = target ? `?target=${encodeURIComponent(target)}` : "";
+    return api<WriteTestsCurve>(`/api/v1/ai/test-writing/curve${query}`);
+  },
+  setWriteTestsLevel(level: "quick" | "balanced" | "max", target?: string): Promise<WriteTestsCurve> {
+    const query = target ? `?target=${encodeURIComponent(target)}` : "";
+    return api<WriteTestsCurve>(`/api/v1/ai/test-writing/level${query}`, {
+      method: "PUT",
+      body: JSON.stringify({ level })
     });
   },
   getRunAiSummary(runId: string): Promise<AiSummaryResponse> {

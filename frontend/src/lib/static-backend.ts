@@ -106,6 +106,7 @@ export function resolveStaticPath(pathname: string, search: URLSearchParams): st
 
   if (path === "/health/ready") return "health.json";
   if (path === "/ai/config/status") return "ai-config.json";
+  if (path === "/ai/test-writing/curve") return "test-writing/curve.json";
   if (path === "/cycles") return "cycles.json";
   if (path === "/runs") return "runs.json";
   if (path === "/dashboard/overview") return "dashboard/overview.json";
