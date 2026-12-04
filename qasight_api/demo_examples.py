@@ -255,3 +255,41 @@ def example_releases() -> Iterator[bool]:
         yield bool(grouped())
     finally:
         releases._runs_by_release = original  # type: ignore[assignment]
+
+
+def example_test_writing_records() -> list[dict[str, Any]]:
+    """Made-up ``qasight write-tests`` runs for the demo's cost and quality curve.
+
+    The demo builds without a model, so it has no runs of its own. Three files, each
+    run at ``max`` (one run gives the quick, balanced and max points), with numbers in
+    the range of real Claude Code runs on small files.
+    """
+    shapes = (
+        ("app/cart.py", 18.0, [(14_200, 64.0), (41_500, 78.0), (96_000, 85.0)]),
+        ("app/pricing.py", 9.0, [(19_800, 58.0), (55_300, 74.0), (131_000, 83.0)]),
+        ("app/auth.py", 30.0, [(11_900, 71.0), (36_400, 82.0), (88_500, 88.0)]),
+    )
+    records: list[dict[str, Any]] = []
+    for index, (target, baseline, points) in enumerate(shapes):
+        listed = [{"after": "baseline", "level": None, "tokens": 0, "quality": baseline}]
+        for level, (tokens, quality) in zip(("quick", "balanced", "max"), points, strict=True):
+            listed.append({"after": level, "level": level, "tokens": tokens, "quality": quality})
+        records.append(
+            {
+                "id": f"tw_example{index}",
+                "created_at": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()),
+                "target": target,
+                "level": "max",
+                "provider": DEMO_EXAMPLE_PROVIDER,
+                "model": DEMO_EXAMPLE_MODEL,
+                "baseline": baseline,
+                "quality": points[-1][1],
+                "tokens": {"total": points[-1][0]},
+                "points": listed,
+                "doubts": [{"test": "test_discount_cap", "reason": "made-up example"}]
+                if index == 1
+                else [],
+                "source": "example",
+            }
+        )
+    return records

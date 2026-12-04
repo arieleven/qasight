@@ -1626,3 +1626,93 @@ class ScorecardScanResponse(ApiModel):
     skipped: dict[str, str] = Field(default_factory=dict)
     started_at: float
     finished_at: float | None = None
+
+
+class WriteTestsCurvePoint(ApiModel):
+    tokens: int
+    quality: float
+    after: str | None = None
+    level: str | None = None
+
+
+class WriteTestsCurveLine(ApiModel):
+    id: str | None = None
+    created_at: str | None = None
+    target: str | None = None
+    level: str | None = None
+    model: str | None = None
+    source: str = "cli"
+    quality: float | None = None
+    tokens: int = 0
+    doubts: int = 0
+    points: list[WriteTestsCurvePoint] = Field(default_factory=list)
+
+
+class WriteTestsLevelPoint(ApiModel):
+    name: str
+    standard: bool
+    runs: int
+    tokens: int
+    quality: float | None = None
+    cost_usd: float | None = None
+
+
+class WriteTestsFit(ApiModel):
+    """``quality = 100 - (100 - baseline) * (1 + tokens / scale) ** -power``."""
+
+    baseline: float
+    scale: float
+    power: float
+
+
+class WriteTestsLevelDefinition(ApiModel):
+    name: str
+    title: str
+    when: str
+    steps: list[str]
+
+
+class WriteTestsStepDefinition(ApiModel):
+    id: str
+    title: str
+    what: str
+    calls_model: bool
+
+
+class WriteTestsModelCurve(ApiModel):
+    """One model's own curve: its baseline, level medians and fit."""
+
+    model: str
+    runs: int
+    baseline: float | None = None
+    levels: list[WriteTestsLevelPoint]
+    fit: WriteTestsFit | None = None
+
+
+class WriteTestsCurveResponse(ApiModel):
+    """The cost and quality curve of ``qasight write-tests``: tokens on x, quality on y.
+
+    ``levels``, ``fit`` and ``lines`` cover ``model``'s runs when it is set, else
+    every run; ``models`` holds one curve per model for comparing them.
+    """
+
+    target: str | None = None
+    model: str | None = None
+    runs: int
+    baseline: float | None = None
+    levels: list[WriteTestsLevelPoint]
+    fit: WriteTestsFit | None = None
+    lines: list[WriteTestsCurveLine]
+    models: list[WriteTestsModelCurve] = Field(default_factory=list)
+    targets: list[str] = Field(default_factory=list)
+    selected: str
+    selected_from: str
+    selected_model: str | None = None
+    level_definitions: list[WriteTestsLevelDefinition]
+    step_definitions: list[WriteTestsStepDefinition]
+
+
+class WriteTestsLevelRequest(ApiModel):
+    level: Literal["quick", "balanced", "max"]
+    # The model to write with ("" = the provider's own); left as it is when omitted.
+    model: str | None = Field(None, max_length=200)

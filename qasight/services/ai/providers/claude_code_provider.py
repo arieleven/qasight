@@ -66,6 +66,10 @@ def _int_or_none(value: object) -> int | None:
     return value if isinstance(value, int) else None
 
 
+def _float_or_none(value: object) -> float | None:
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
+
+
 class ClaudeCodeProvider(AiProvider):
     provider_name: AiProviderName = "claude_code"
 
@@ -144,6 +148,9 @@ class ClaudeCodeProvider(AiProvider):
             finish_reason=str(payload.get("stop_reason") or payload.get("subtype") or "") or None,
             usage_input_tokens=_int_or_none(usage.get("input_tokens")),
             usage_output_tokens=_int_or_none(usage.get("output_tokens")),
+            usage_cache_write_tokens=_int_or_none(usage.get("cache_creation_input_tokens")),
+            usage_cache_read_tokens=_int_or_none(usage.get("cache_read_input_tokens")),
+            cost_usd=_float_or_none(payload.get("total_cost_usd")),
         )
 
     def _raise_for_failure(

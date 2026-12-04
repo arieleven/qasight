@@ -39,6 +39,11 @@ class AiIntegrationSettings:
     # of each failing test's own source (services/failure_source.py). With a cloud
     # provider that excerpt is sent to that provider.
     share_test_source: bool = False
+    # The test-writing level picked on the cost and quality curve in the UI ("" = none);
+    # ``qasight write-tests`` uses it when no --quality is given.
+    test_writing_level: str = ""
+    # The model picked with it ("" = the provider's own); used when no --model is given.
+    test_writing_model: str = ""
     runtime_api_key: str | None = None
 
     def to_provider_config(self) -> AiProviderConfig:

@@ -29,6 +29,7 @@ EXPECTED_TABLES = {
     "scorecard_result",
     "scorecard_tool",
     "scorecard_coverage",
+    "test_writing_run",
 }
 
 

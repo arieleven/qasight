@@ -460,6 +460,10 @@ def isolated_history_db(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
     # The read-side cache (qasight.history.memo) is off unless a test turns it on, so a
     # test that patches a service between two requests sees the patched result.
     monkeypatch.setenv("TESTO_READ_CACHE_S", "0")
+    # Uploads are recorded in this process. ``qasight_api.main.main()`` turns the upload
+    # worker on for the rest of the process (os.environ.setdefault), and a worker spawned
+    # by an earlier test keeps that test's DATABASE_URL, so its runs land in another file.
+    monkeypatch.setenv("TESTO_INGEST_PROCESS", "0")
     db_config.reset_engine_cache()
     db.reset_repository_cache()
     yield

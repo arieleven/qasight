@@ -587,3 +587,30 @@ class ProjectRole(SQLModel, table=True):
     role: str = Field(max_length=16)
     granted_by: str | None = Field(default=None, max_length=64)
     granted_at: datetime = Field(default_factory=lambda: datetime.now(tz=UTC))
+
+
+class GeneratedTestsRun(SQLModel, table=True):
+    """One run of the test-writing pipeline: its tokens, quality and curve points.
+
+    Written by ``qasight write-tests`` (and ``--curve --import``), read by the
+    cost and quality curve (``GET /api/v1/test-writing/curve``). See
+    :mod:`qasight.services.test_writing.store`.
+    """
+
+    __tablename__ = "test_writing_run"
+    __table_args__ = {"extend_existing": True}
+
+    id: str = Field(primary_key=True, max_length=64)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(tz=UTC), index=True)
+    target: str = Field(max_length=1024)
+    # quick | balanced | max | custom, or an imported label
+    level: str = Field(max_length=32)
+    tokens: int = Field(default=0, sa_column=Column("tokens", BigInteger, nullable=False))
+    quality: float | None = Field(default=None)
+    baseline: float | None = Field(default=None)
+    # "cli" | "import"
+    source: str = Field(default="cli", max_length=16)
+    # The whole record: steps, points, score, doubts, model, cost.
+    data: dict[str, Any] = Field(
+        default_factory=dict, sa_column=Column("data", _METADATA_JSON_COL, nullable=False)
+    )

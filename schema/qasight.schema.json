@@ -203,6 +203,16 @@
         "run_news": {
           "type": "boolean",
           "description": "End each run with what's new. Overridden by TESTO_RUN_NEWS."
+        },
+        "write_tests": {
+          "type": "object",
+          "properties": {
+            "quality": {
+              "type": "string",
+              "description": "Default level of `qasight write-tests`: quick, balanced or max. Overridden by TESTO_WRITE_TESTS_QUALITY."
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

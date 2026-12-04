@@ -362,6 +362,7 @@ settings:
   redact: {enabled: true, patterns: ["secret-[0-9]+"]}
   publish: true                                  # TESTO_PUBLISH
   run_news: true                                 # TESTO_RUN_NEWS
+  write_tests: {quality: balanced}               # TESTO_WRITE_TESTS_QUALITY
 ```
 
 ### Editor autocomplete
@@ -1102,6 +1103,40 @@ qasight ai summary [--cycle NAME | --run-id ID] [--refresh]
 - **`status`** prints the provider, model, where the settings came from, whether test source is shared and whether the key variable is set.
 - **`summary`** prints the AI summary of the latest failed run (of `--cycle`, or `--run-id`), generating and storing it on first use so the UI shows the same. Exit `2` when there is no failed run or the provider can't answer.
 - **In CI**, set `TESTO_AI_PROVIDER` (`openai`, `anthropic`, `openai_compatible`, `claude_code`) with `TESTO_AI_MODEL`, `TESTO_AI_BASE_URL`, `TESTO_AI_KEY_ENV`, `TESTO_AI_TIMEOUT_S` (default `60`) and `TESTO_AI_SHARE_TEST_SOURCE=1` (send the failing tests' source too): they win over the settings file. The GitHub Action's `ai-summary: "true"` input adds the summary to the job summary and comment (`qasight report markdown --ai`).
+
+## `qasight write-tests`
+
+Writes a pytest file for one Python file with a staged pipeline, scores it against planted bugs and keeps tokens and quality for the cost and quality curve (UI: **Settings → Test writing**). Design: [Test-Writing Pipeline and Quality Curve](../Specs%20&%20ADRs/Test-Writing%20Pipeline%20and%20Quality%20Curve%20-%202026-12-04.md). Code: `qasight/services/test_writing/`.
+
+```bash
+qasight write-tests src/shop/cart.py                     # level from the curve's default, else balanced
+qasight write-tests src/shop/cart.py --quality max       # one run gives the quick, balanced and max points
+qasight write-tests src/shop/cart.py --spec ticket.md --quality quick
+qasight write-tests src/shop/cart.py -q max --model opus # Claude Code model aliases: haiku, sonnet, opus
+qasight write-tests --plan --quality balanced            # the steps a level runs; no model call
+qasight write-tests --curve [FILE] [--import runs.jsonl] # the recorded curve, one per model
+qasight write-tests --curve --model sonnet               # one model's curve
+```
+
+| Option | Meaning |
+|--------|---------|
+| `--quality`, `-q` | `quick` (spec list, context, examples, write, run and repair, trust checks), `balanced` (+ self-review, reviewer, coverage), `max` (+ planted bugs, more attempts, second round). Default: `--quality` > `TESTO_WRITE_TESTS_QUALITY` / `settings: {write_tests: {quality}}` > the level picked on the curve in the UI > `balanced` |
+| `--steps a,b,c` | Run these step ids (in the pipeline's order) instead of a level; `write` is always included |
+| `--spec FILE` | Spec, ticket or docs the tests follow |
+| `--out FILE`, `--force` | Test file to write (default `tests/test_<name>_qasight.py`); refuses to replace one without `--force` |
+| `--tests FILE` | Existing tests to score with (default: the test files that import the target) |
+| `--provider`, `--model`, `--reviewer-model` | Model override; default is the `qasight ai setup` provider, else the Claude Code CLI with its own login (no key). Without `--model` (and `--provider`): `QASIGHT_WRITE_TESTS_MODEL` / `TESTO_WRITE_TESTS_MODEL` > the model picked on the curve in the UI > the provider's own. `--reviewer-model` gives the reviewer step (and the no-op check) a different model. With `--curve`, `--model` shows only that model's runs |
+| `--python PATH` | Interpreter that runs the tests (default: the one running qasight) |
+| `--max-mutants N` | Planted bugs (default 60); half guide the planted-bug step, half are kept for the score |
+| `--park-doubts` | Mark doubted tests `xfail(strict=True, reason="qasight-doubt: ...")` so the suite is green; by default they stay red |
+| `--measure-steps` | Score after every step, not only at the end of each level |
+| `--no-judge` | Skip the no-op check: by default one model call at the end names the uncaught held-out planted bugs that change no result (with a reason each), and they leave the score |
+| `--no-record` | Don't keep the run for the curve |
+| `--json` | The run record as JSON (on by itself for coding agents) |
+
+Quality is the share of held-out planted bugs that the related existing tests plus the new file catch, counting only tests that pass on the current code; the 0-token point is the existing tests alone. Planted changes that change no result (`x > 5` to `x >= 5` where both give the same value at 5) can't be caught by any test; the no-op check leaves them out of every point, and the run lists them under `equivalent` with the score before the check as `quality_raw`. Each model gets its own curve (`models` in the JSON), so the UI can compare them and save a model and level pair. Tokens are input (with cache writes) plus output over every model call; cache reads and the API-price cost are reported apart. The target file is changed in place while a planted bug runs and always restored (`<file>.qasight-original` is put back on the next run if a process was killed). Python and pytest only for now.
+
+Exit codes: `0` written; `1` written, and some tests fail because the code may be wrong (listed under `doubts`, the only part a person needs to read); `2` bad input, no model, or the test file already exists; `3` the model failed part-way (what was written is kept and reported).
 
 ---
 
