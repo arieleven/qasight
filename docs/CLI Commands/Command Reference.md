@@ -362,7 +362,7 @@ settings:
   redact: {enabled: true, patterns: ["secret-[0-9]+"]}
   publish: true                                  # TESTO_PUBLISH
   run_news: true                                 # TESTO_RUN_NEWS
-  write_tests: {quality: balanced}               # TESTO_WRITE_TESTS_QUALITY
+  write_tests: {quality: review}                 # TESTO_WRITE_TESTS_QUALITY
 ```
 
 ### Editor autocomplete
@@ -1109,18 +1109,18 @@ qasight ai summary [--cycle NAME | --run-id ID] [--refresh]
 Writes a pytest file for one Python file with a staged pipeline, scores it against planted bugs and keeps tokens and quality for the cost and quality curve (UI: **Settings → Test writing**). Design: [Test-Writing Pipeline and Quality Curve](../Specs%20&%20ADRs/Test-Writing%20Pipeline%20and%20Quality%20Curve%20-%202026-12-04.md). Code: `qasight/services/test_writing/`.
 
 ```bash
-qasight write-tests src/shop/cart.py                     # level from the curve's default, else balanced
-qasight write-tests src/shop/cart.py --quality max       # one run gives the quick, balanced and max points
-qasight write-tests src/shop/cart.py --spec ticket.md --quality quick
-qasight write-tests src/shop/cart.py -q max --model opus # Claude Code model aliases: haiku, sonnet, opus
-qasight write-tests --plan --quality balanced            # the steps a level runs; no model call
+qasight write-tests src/shop/cart.py                     # level from the curve's default, else review
+qasight write-tests src/shop/cart.py --quality bug-hunt  # one run gives every level's point
+qasight write-tests src/shop/cart.py --spec ticket.md --quality write
+qasight write-tests src/shop/cart.py -q write --model opus # Claude Code model aliases: haiku, sonnet, opus
+qasight write-tests --plan --quality review              # the steps a level runs; no model call
 qasight write-tests --curve [FILE] [--import runs.jsonl] # the recorded curve, one per model
 qasight write-tests --curve --model sonnet               # one model's curve
 ```
 
 | Option | Meaning |
 |--------|---------|
-| `--quality`, `-q` | `quick` (spec list, context, examples, write, run and repair, trust checks), `balanced` (+ self-review, reviewer, coverage), `max` (+ planted bugs, more attempts, second round). Default: `--quality` > `TESTO_WRITE_TESTS_QUALITY` / `settings: {write_tests: {quality}}` > the level picked on the curve in the UI > `balanced` |
+| `--quality`, `-q` | `write` (write and fix: spec list, context, examples, write, run and repair, trust checks), `review` (+ self-review, reviewer, coverage), `bug-hunt` (+ planted bugs, more attempts, second round). The first names `quick`, `balanced`, `max` still work. Default: `--quality` > `TESTO_WRITE_TESTS_QUALITY` / `settings: {write_tests: {quality}}` > the level picked on the curve in the UI > `review` |
 | `--steps a,b,c` | Run these step ids (in the pipeline's order) instead of a level; `write` is always included |
 | `--spec FILE` | Spec, ticket or docs the tests follow |
 | `--out FILE`, `--force` | Test file to write (default `tests/test_<name>_qasight.py`); refuses to replace one without `--force` |

@@ -41,11 +41,17 @@ def missing_module_hint(module: str | None) -> str | None:
     wanted = {_norm(module), top, _ALIASES.get(top, top)}
     extras: list[str] = []
     dist_name = ""
+    # The distribution named exactly like the module (opentelemetry-sdk for
+    # opentelemetry.sdk) comes before others that share its top-level name.
+    exact = _norm(module)
+    matches = []
     for req in reqs:
         dist = re.split(r"[\s\[<>=!~;]", req, maxsplit=1)[0]
         norm = _norm(dist)
         if norm not in wanted and not any(norm.startswith(w + "_") for w in wanted if w == top):
             continue
+        matches.append((norm != exact, dist, req))
+    for _, dist, req in sorted(matches, key=lambda m: m[0]):
         dist_name = dist_name or dist
         match = re.search(r"extra\s*==\s*['\"]([^'\"]+)['\"]", req)
         if match is None:

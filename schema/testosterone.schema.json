@@ -209,7 +209,7 @@
           "properties": {
             "quality": {
               "type": "string",
-              "description": "Default level of `qasight write-tests`: quick, balanced or max. Overridden by TESTO_WRITE_TESTS_QUALITY."
+              "description": "Default level of `qasight write-tests`: write, review or bug-hunt (or the first names quick, balanced, max). Overridden by TESTO_WRITE_TESTS_QUALITY."
             }
           },
           "additionalProperties": false

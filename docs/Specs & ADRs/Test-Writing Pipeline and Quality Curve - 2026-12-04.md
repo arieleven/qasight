@@ -13,19 +13,19 @@ Agents now write most new tests, and a test written by reading the code asserts 
 
 ## Decision
 
-`qasight write-tests FILE --quality quick|balanced|max` ([Command Reference](../CLI%20Commands/Command%20Reference.md#qasight-write-tests)) runs a fixed order of steps; each level is a prefix of it:
+`qasight write-tests FILE --quality write|review|bug-hunt` ([Command Reference](../CLI%20Commands/Command%20Reference.md#qasight-write-tests)) runs a fixed order of steps; each level is a prefix of it, named for what it adds (until 2026-12-04 they were `quick`, `balanced` and `max`, which still work):
 
 | Level | Adds | Steps |
 |-------|------|-------|
-| quick | the cheap steps | spec list, context packing, examples, write, run and repair, trust checks |
-| balanced | a review and coverage | + self-review, reviewer model, coverage |
-| max | planted-bug passes | + planted bugs, more attempts, second round |
+| write | write and fix | spec list, context packing, examples, write, run and repair, trust checks |
+| review | a review and coverage | + self-review, reviewer model, coverage |
+| bug-hunt | planted-bug passes | + planted bugs, more attempts, second round |
 
 - **Human gate is the output, not a step.** A failing test that the repair step judges to show a code bug stays red and is listed under `doubts` (exit `1`). `--park-doubts` marks them `xfail(strict=True, reason="qasight-doubt: ...")` instead. Same rule as the `qasight-write-tests` skill: never hide a bug.
 - **One yardstick for quality.** Quality is the share of planted bugs (AST mutants of the target: comparisons, arithmetic, `and`/`or`, constants, `return None`) caught by the related existing tests plus the new file, counting only tests that pass on the current code. The mutants are split in two halves by a hash: the planted-bug step sees only the guide half, the score counts only the held-out half, so the pipeline can't learn the score's answers. The 0-token point is the existing tests alone.
 - **Changes that change nothing leave the score.** Some planted bugs keep the behaviour (`> 5` to `>= 5` where both branches give the same value at 5), so no test can catch them and the score could never reach 100. After the last step, one model call sees only the held-out bugs still uncaught and names those that change no result, with a reason; they leave the denominator of every point, the baseline too. Nothing is written after it, so the held-out half still never reaches a writing step. Its tokens are reported apart (`judge_tokens`), the raw score is kept (`quality_raw`), and `--no-judge` turns it off.
 - **One curve per model.** `--model` picks the writer (`haiku`, `sonnet`, `opus` through Claude Code). The curve API returns one curve per model under `models`, the UI draws them in their own colours, and "make default" saves a model and level pair (`test_writing_model` next to `test_writing_level`), which the CLI uses when no `--model` is given.
-- **Levels are prefixes, so one `max` run gives the whole curve** for a file: it is scored at the end of each level (`--measure-steps`: after every step).
+- **Levels are prefixes, so one `bug-hunt` run gives the whole curve** for a file: it is scored at the end of each level (`--measure-steps`: after every step).
 - **Tokens** are input plus cache writes plus output, over every model call; cache reads and the API-price cost (`cost_usd`, which Claude Code reports) are kept apart.
 - **A failed step after the write is skipped, not fatal.** A timeout or a refused answer in a step that improves an existing file is noted and the run goes on; only `spec` and `write` stop it. Each model call may take up to 30 minutes (one Opus review took more than 10).
 - **Model:** the provider from `qasight ai setup`, else the Claude Code CLI found on `PATH` (`claude -p` with no tools: QASight packs the context, writes the file and runs the tests itself). `--reviewer-model` gives the reviewer step a different model.

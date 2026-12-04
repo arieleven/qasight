@@ -9,7 +9,7 @@ import { SettingsTabs } from "./SettingsTabs";
 type Level = WriteTestsCurve["levels"][number];
 type Fit = NonNullable<WriteTestsCurve["fit"]>;
 type Line = WriteTestsCurve["lines"][number];
-type LevelName = "quick" | "balanced" | "max";
+type LevelName = "write" | "review" | "bug-hunt";
 
 /** One model's curve (or every run's, when only one model was used). */
 export type Series = {
@@ -99,7 +99,7 @@ export function tokenTicks(max: number, counts: number[]): number[] {
 }
 
 function isLevelName(name: string): name is LevelName {
-  return name === "quick" || name === "balanced" || name === "max";
+  return name === "write" || name === "review" || name === "bug-hunt";
 }
 
 type View = { yMin: number; yTicks: number[]; logX: boolean; tMin: number };
@@ -433,12 +433,12 @@ export function TestWritingPage() {
     pickedModel ??
     (savedModel && series.some((s) => s.model === savedModel) ? savedModel : series[0]?.model ?? "all");
   const active = series.find((s) => s.model === activeModel) ?? series[0];
-  const current = picked ?? data?.selected ?? "balanced";
+  const current = picked ?? data?.selected ?? "review";
   const definition = data?.level_definitions.find((l) => l.name === current);
   const stepTitles = new Map((data?.step_definitions ?? []).map((s) => [s.id, s]));
   const measured = active?.levels.find((l) => l.name === current);
   const modelFlag = multi && activeModel !== "default" ? ` --model ${activeModel}` : "";
-  const command = `qasight write-tests src/your_module.py --quality ${isLevelName(current) ? current : "balanced"}${modelFlag}`;
+  const command = `qasight write-tests src/your_module.py --quality ${isLevelName(current) ? current : "review"}${modelFlag}`;
   const pairIsDefault = current === data?.selected && (!multi || activeModel === (savedModel ?? "default"));
   const pairName = multi ? `${activeModel} ${current}` : current;
 
@@ -492,9 +492,9 @@ export function TestWritingPage() {
           >
             {data.runs === 0 ? (
               <div className="grid gap-2 text-sm text-ink-300">
-                <p>No test-writing runs yet. One run at max gives the whole curve for that file:</p>
+                <p>No test-writing runs yet. One bug-hunt run gives the whole curve for that file:</p>
                 <code className="block overflow-x-auto rounded-lg bg-ink-950/80 px-3 py-2 text-xs text-brand-300">
-                  qasight write-tests src/your_module.py --quality max
+                  qasight write-tests src/your_module.py --quality bug-hunt
                 </code>
                 <p className="text-xs">It uses your Claude Code login (no API key) or the model set on the AI tab.</p>
               </div>

@@ -9960,6 +9960,9 @@
         "properties": {
           "level": {
             "enum": [
+              "write",
+              "review",
+              "bug-hunt",
               "quick",
               "balanced",
               "max"

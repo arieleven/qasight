@@ -24,7 +24,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
-from .levels import DEFAULT_LEVEL, LEVEL_NAMES, LEVELS_BY_NAME, describe_levels, describe_steps
+from .levels import (
+    DEFAULT_LEVEL,
+    LEVEL_NAMES,
+    LEVELS_BY_NAME,
+    canonical,
+    describe_levels,
+    describe_steps,
+)
 
 LEVEL_ENV: Final[tuple[str, ...]] = ("QASIGHT_WRITE_TESTS_QUALITY", "TESTO_WRITE_TESTS_QUALITY")
 MODEL_ENV: Final[tuple[str, ...]] = ("QASIGHT_WRITE_TESTS_MODEL", "TESTO_WRITE_TESTS_MODEL")
@@ -144,16 +151,16 @@ def targets(*, engine: Any = None) -> list[str]:
 
 
 def default_level(env: dict[str, str] | None = None) -> tuple[str, str]:
-    """``(level, where it came from)``: environment / ``qasight.yaml``, the UI, else balanced."""
+    """``(level, where it came from)``: environment / ``qasight.yaml``, the UI, else review."""
     env = dict(os.environ if env is None else env)
     for name in LEVEL_ENV:
-        value = (env.get(name) or "").strip().lower()
+        value = canonical(env.get(name))
         if value in LEVELS_BY_NAME:
             return value, name
     try:
         from qasight.services.ai.cli_settings import settings_store
 
-        picked = settings_store().get().test_writing_level
+        picked = canonical(settings_store().get().test_writing_level)
     except Exception:  # noqa: BLE001 - a broken settings file never stops a run
         picked = ""
     if picked in LEVELS_BY_NAME:
@@ -247,6 +254,7 @@ def _summary(runs: list[dict[str, Any]]) -> dict[str, Any]:
             level = point.get("level")
             if not level and index == len(points) - 1 and point.get("after") != "baseline":
                 level = record.get("level")
+            level = canonical(level) if level else level
             clean.append(
                 {
                     "tokens": int(tokens),
@@ -277,7 +285,7 @@ def _summary(runs: list[dict[str, Any]]) -> dict[str, Any]:
                     "id": record.get("id"),
                     "created_at": record.get("created_at"),
                     "target": record.get("target"),
-                    "level": record.get("level"),
+                    "level": canonical(record.get("level")) or None,
                     "model": model_of(record),
                     "source": record.get("source") or "cli",
                     "quality": _num(record.get("quality")),

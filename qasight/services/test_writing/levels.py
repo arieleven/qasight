@@ -1,10 +1,11 @@
 """The steps of the test-writing pipeline and the quality levels that group them.
 
-The steps run in one fixed order, and each level is a prefix of it: ``quick``
-runs the cheap steps, ``balanced`` adds a review and a coverage pass, ``max``
-adds the planted-bug passes. Because the levels are prefixes, one ``max`` run
-can be scored at the end of each level and gives the whole cost and quality
-curve for that file.
+The steps run in one fixed order, and each level is a prefix of it, named for
+what it adds: ``write`` writes the tests and fixes them until they run,
+``review`` adds a review and a coverage pass, ``bug-hunt`` adds the planted-bug
+passes. Because the levels are prefixes, one ``bug-hunt`` run can be scored at
+the end of each level and gives the whole cost and quality curve for that file.
+The first names (``quick``, ``balanced``, ``max``) are still accepted.
 
 The human gate is not a step: every level ends with the list of tests the
 pipeline doubts (tests that fail because the code may be wrong), which is the
@@ -101,18 +102,37 @@ def _upto(last: str) -> tuple[str, ...]:
 
 
 LEVELS: Final[tuple[Level, ...]] = (
-    Level("quick", "Quick", "every commit: the cheap steps, most of the gain", _upto("trust")),
     Level(
-        "balanced",
-        "Balanced",
-        "pull requests: adds a review and a coverage pass",
+        "write",
+        "Write and fix",
+        "every commit: write the tests, run them, fix the wrong ones",
+        _upto("trust"),
+    ),
+    Level(
+        "review",
+        "Review and coverage",
+        "pull requests: adds a second look and tests for lines nothing runs",
         _upto("coverage"),
     ),
-    Level("max", "Max", "before a release: adds the planted-bug passes", STEP_IDS),
+    Level(
+        "bug-hunt",
+        "Planted-bug hunt",
+        "before a release: plants small bugs and adds tests for the ones that slip through",
+        STEP_IDS,
+    ),
 )
 LEVEL_NAMES: Final[tuple[str, ...]] = tuple(level.name for level in LEVELS)
 LEVELS_BY_NAME: Final[dict[str, Level]] = {level.name: level for level in LEVELS}
-DEFAULT_LEVEL: Final[str] = "balanced"
+DEFAULT_LEVEL: Final[str] = "review"
+# The first names (2026-12-04), still accepted everywhere a level is read.
+OLD_NAMES: Final[dict[str, str]] = {"quick": "write", "balanced": "review", "max": "bug-hunt"}
+
+
+def canonical(name: str | None) -> str:
+    """A level name as it is today (``max`` -> ``bug-hunt``); unknown names unchanged."""
+    text = (name or "").strip()
+    return OLD_NAMES.get(text.lower(), text.lower() if text.lower() in LEVELS_BY_NAME else text)
+
 
 # Where to score a run: the end of each level it reaches.
 LEVEL_ENDS: Final[dict[str, str]] = {level.steps[-1]: level.name for level in LEVELS}
@@ -137,7 +157,7 @@ def resolve_steps(level: str | None, steps: str | None) -> tuple[str, tuple[str,
             )
         wanted.add("write")
         return "custom", tuple(step for step in STEP_IDS if step in wanted)
-    name = (level or DEFAULT_LEVEL).strip().lower()
+    name = canonical(level or DEFAULT_LEVEL)
     if name not in LEVELS_BY_NAME:
         raise LevelError(f"unknown quality level {name!r}; pick from {', '.join(LEVEL_NAMES)}")
     return name, LEVELS_BY_NAME[name].steps

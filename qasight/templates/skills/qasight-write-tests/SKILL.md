@@ -34,7 +34,7 @@ behaviour. One rule removed that: test the intent, and report the mismatch.
 `qasight write-tests path/to/module.py --json` runs these rules as a pipeline (spec list,
 write, run and repair, trust checks, review, coverage, planted bugs) with your own model
 and reports a quality score and any `doubts`: tests that fail because the code may be
-wrong. Pick `--quality quick` for a small change, `max` before a release. Report each
+wrong. Pick `--quality write` for a small change, `bug-hunt` before a release. Report each
 doubt as a mismatch; exit code `1` means there are some.
 
 ## Before you report
