@@ -5022,7 +5022,7 @@ export interface components {
              * Level
              * @enum {string}
              */
-            level: "quick" | "balanced" | "max";
+            level: "write" | "review" | "bug-hunt" | "quick" | "balanced" | "max";
             /** Model */
             model?: string | null;
         };

@@ -9,7 +9,7 @@ of *held-out* planted bugs (see :mod:`.mutation`) that the related existing
 tests plus the new file catch, counting only tests that pass on the current
 code. The baseline point (0 tokens) is the existing tests alone. A run is
 scored at the end of each level it reaches, so a ``max`` run gives the
-``quick``, ``balanced`` and ``max`` points of the cost and quality curve.
+``write``, ``review`` and ``bug-hunt`` points of the cost and quality curve.
 """
 
 from __future__ import annotations

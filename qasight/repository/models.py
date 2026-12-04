@@ -603,7 +603,7 @@ class GeneratedTestsRun(SQLModel, table=True):
     id: str = Field(primary_key=True, max_length=64)
     created_at: datetime = Field(default_factory=lambda: datetime.now(tz=UTC), index=True)
     target: str = Field(max_length=1024)
-    # quick | balanced | max | custom, or an imported label
+    # write | review | bug-hunt | custom (quick, balanced, max before), or an imported label
     level: str = Field(max_length=32)
     tokens: int = Field(default=0, sa_column=Column("tokens", BigInteger, nullable=False))
     quality: float | None = Field(default=None)

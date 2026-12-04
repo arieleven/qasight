@@ -1713,6 +1713,6 @@ class WriteTestsCurveResponse(ApiModel):
 
 
 class WriteTestsLevelRequest(ApiModel):
-    level: Literal["quick", "balanced", "max"]
+    level: Literal["write", "review", "bug-hunt", "quick", "balanced", "max"]
     # The model to write with ("" = the provider's own); left as it is when omitted.
     model: str | None = Field(None, max_length=200)

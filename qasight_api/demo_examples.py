@@ -258,38 +258,56 @@ def example_releases() -> Iterator[bool]:
 
 
 def example_test_writing_records() -> list[dict[str, Any]]:
-    """Made-up ``qasight write-tests`` runs for the demo's cost and quality curve.
+    """Made-up ``qasight write-tests`` runs for the demo's cost and quality curves.
 
-    The demo builds without a model, so it has no runs of its own. Three files, each
-    run at ``max`` (one run gives the quick, balanced and max points), with numbers in
-    the range of real Claude Code runs on small files.
+    The demo builds without a model, so it has no runs of its own. Three models on two
+    files, each run at ``bug-hunt`` (one run gives every level's point), so
+    the page shows one curve per model. The shapes follow real Claude Code runs on small
+    files (2026-12-04): the stronger models get most of the way at write, and bug-hunt costs
+    the most for the least gain.
     """
-    shapes = (
-        ("app/cart.py", 18.0, [(14_200, 64.0), (41_500, 78.0), (96_000, 85.0)]),
-        ("app/pricing.py", 9.0, [(19_800, 58.0), (55_300, 74.0), (131_000, 83.0)]),
-        ("app/auth.py", 30.0, [(11_900, 71.0), (36_400, 82.0), (88_500, 88.0)]),
-    )
+    shapes = {
+        "haiku (example)": (
+            ("app/cart.py", 18.0, [(14_200, 72.0), (41_500, 81.0), (96_000, 86.0)]),
+            ("app/pricing.py", 10.0, [(47_000, 84.0), (128_000, 90.0), (230_000, 93.0)]),
+        ),
+        "sonnet (example)": (
+            ("app/cart.py", 18.0, [(9_800, 80.0), (27_000, 88.0), (64_000, 91.0)]),
+            ("app/pricing.py", 10.0, [(25_000, 89.7), (69_000, 93.1), (152_000, 95.0)]),
+        ),
+        "opus (example)": (
+            ("app/cart.py", 18.0, [(11_000, 86.0), (30_000, 92.0), (150_000, 94.0)]),
+            ("app/pricing.py", 10.0, [(26_000, 93.1), (41_000, 95.0), (354_000, 97.0)]),
+        ),
+    }
     records: list[dict[str, Any]] = []
-    for index, (target, baseline, points) in enumerate(shapes):
-        listed = [{"after": "baseline", "level": None, "tokens": 0, "quality": baseline}]
-        for level, (tokens, quality) in zip(("quick", "balanced", "max"), points, strict=True):
-            listed.append({"after": level, "level": level, "tokens": tokens, "quality": quality})
-        records.append(
-            {
-                "id": f"tw_example{index}",
-                "created_at": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()),
-                "target": target,
-                "level": "max",
-                "provider": DEMO_EXAMPLE_PROVIDER,
-                "model": DEMO_EXAMPLE_MODEL,
-                "baseline": baseline,
-                "quality": points[-1][1],
-                "tokens": {"total": points[-1][0]},
-                "points": listed,
-                "doubts": [{"test": "test_discount_cap", "reason": "made-up example"}]
-                if index == 1
-                else [],
-                "source": "example",
-            }
-        )
+    index = 0
+    for model, runs in shapes.items():
+        for target, baseline, points in runs:
+            listed = [{"after": "baseline", "level": None, "tokens": 0, "quality": baseline}]
+            for level, (tokens, quality) in zip(
+                ("write", "review", "bug-hunt"), points, strict=True
+            ):
+                listed.append(
+                    {"after": level, "level": level, "tokens": tokens, "quality": quality}
+                )
+            records.append(
+                {
+                    "id": f"tw_example{index}",
+                    "created_at": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()),
+                    "target": target,
+                    "level": "bug-hunt",
+                    "provider": DEMO_EXAMPLE_PROVIDER,
+                    "model": model,
+                    "baseline": baseline,
+                    "quality": points[-1][1],
+                    "tokens": {"total": points[-1][0]},
+                    "points": listed,
+                    "doubts": [{"test": "test_discount_cap", "reason": "made-up example"}]
+                    if target == "app/pricing.py"
+                    else [],
+                    "source": "example",
+                }
+            )
+            index += 1
     return records

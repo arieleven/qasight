@@ -13,6 +13,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query
 
 from qasight.services.ai.integration_settings import InMemoryAiSettingsStore
+from qasight.services.test_writing.levels import canonical
 from qasight_api.dependencies import get_ai_settings_store
 from qasight_api.models import WriteTestsCurveResponse, WriteTestsLevelRequest
 
@@ -26,7 +27,7 @@ def _curve(
 
     data = tw_store.curve(target=target or None, model=model or None)
     settings = store.get()
-    picked = settings.test_writing_level
+    picked = canonical(settings.test_writing_level)
     if data["selected_from"] in ("default",) and picked:
         data["selected"], data["selected_from"] = picked, "the level picked on the curve in the UI"
     if settings.test_writing_model:
@@ -51,7 +52,7 @@ def put_level(
     model: str | None = Query(None, max_length=200),
     store: InMemoryAiSettingsStore = Depends(get_ai_settings_store),
 ) -> WriteTestsCurveResponse:
-    changes: dict[str, str] = {"test_writing_level": body.level}
+    changes: dict[str, str] = {"test_writing_level": canonical(body.level)}
     if body.model is not None:
         changes["test_writing_model"] = "" if body.model == "default" else body.model.strip()
     store.update(**changes)

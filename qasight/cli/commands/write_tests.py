@@ -1,6 +1,6 @@
 """``qasight write-tests`` — write tests for a Python file with a staged pipeline.
 
-``--quality quick|balanced|max`` picks how many steps run (more steps, more
+``--quality write|review|bug-hunt`` picks how many steps run (more steps, more
 tokens, higher quality, less gain per token); ``--plan`` shows the steps
 without calling a model; ``--curve`` prints the recorded cost and quality
 curve. The model is the one ``qasight ai setup`` set, else the Claude Code CLI
@@ -94,7 +94,7 @@ def _curve_text(data: dict[str, Any]) -> str:
     from qasight.services.test_writing.store import predicted
 
     if not data["runs"]:
-        return "No test-writing runs recorded yet. Run `qasight write-tests FILE --quality max` to get the curve."
+        return "No test-writing runs recorded yet. Run `qasight write-tests FILE --quality bug-hunt` to get the curve."
     scope = ", ".join(x for x in (data["target"], data.get("model")) if x)
     lines = [f"Cost and quality curve ({data['runs']} run(s){', ' + scope if scope else ''}):"]
     if data["baseline"] is not None:
@@ -165,7 +165,8 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         None,
         "--quality",
         "-q",
-        help="quick, balanced or max (default: the level picked on the curve, else balanced).",
+        help="write, review or bug-hunt (default: the level picked on the curve, else review). "
+        "The first names quick, balanced and max still work.",
     ),
     steps: str = typer.Option(
         None, "--steps", help="Comma-separated step ids to run instead of a level (see --plan)."

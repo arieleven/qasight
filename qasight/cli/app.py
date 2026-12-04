@@ -317,7 +317,7 @@ def _register_commands() -> None:
         write_tests_mod.write_tests,
         CommandSpec(
             "write-tests",
-            "Write tests for a Python file with a staged pipeline; pick quick, balanced or max on "
+            "Write tests for a Python file with a staged pipeline; pick write, review or bug-hunt on "
             "the cost and quality curve (no API key with Claude Code).",
             "More: AI",
         ),

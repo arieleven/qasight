@@ -125,15 +125,20 @@ def project(tmp_path: Path) -> Path:
 
 
 def test_levels_are_prefixes_of_one_order() -> None:
-    quick, balanced, maxed = (levels.LEVELS_BY_NAME[n].steps for n in ("quick", "balanced", "max"))
+    quick, balanced, maxed = (
+        levels.LEVELS_BY_NAME[n].steps for n in ("write", "review", "bug-hunt")
+    )
     assert balanced[: len(quick)] == quick and maxed[: len(balanced)] == balanced
     assert maxed == levels.STEP_IDS
-    assert levels.LEVEL_ENDS == {"trust": "quick", "coverage": "balanced", "second_round": "max"}
+    assert levels.LEVEL_ENDS == {"trust": "write", "coverage": "review", "second_round": "bug-hunt"}
 
 
 def test_resolve_steps() -> None:
-    assert levels.resolve_steps("Quick", None) == ("quick", levels.LEVELS_BY_NAME["quick"].steps)
-    assert levels.resolve_steps(None, None)[0] == "balanced"
+    assert levels.resolve_steps("Quick", None) == ("write", levels.LEVELS_BY_NAME["write"].steps)
+    assert levels.resolve_steps(None, None)[0] == "review"
+    # The first names still work.
+    assert levels.resolve_steps("max", None)[0] == "bug-hunt"
+    assert levels.canonical("balanced") == "review" and levels.canonical("L3") == "L3"
     # --steps keeps the pipeline's order and always writes.
     assert levels.resolve_steps("max", "mutation,spec") == ("custom", ("spec", "write", "mutation"))
     with pytest.raises(levels.LevelError, match="unknown quality level"):
@@ -260,7 +265,7 @@ def test_target_rules(project: Path) -> None:
 
 def test_quick_pipeline_end_to_end(project: Path) -> None:
     model = FakeModel()
-    name, steps = levels.resolve_steps("quick", None)
+    name, steps = levels.resolve_steps("write", None)
     with Runner(project) as runner:
         result = Pipeline(
             Options(target="shop/cart.py", root=project, level=name, steps=steps),
@@ -280,7 +285,7 @@ def test_quick_pipeline_end_to_end(project: Path) -> None:
     assert data["judge_tokens"]["total"] == 160
     assert [(p["after"], p["level"]) for p in data["points"]] == [
         ("baseline", None),
-        ("trust", "quick"),
+        ("trust", "write"),
     ]
     assert data["points"][1]["tokens"] == 480
     # The judged changes leave the denominator at every point, the baseline too.
@@ -341,7 +346,7 @@ def test_refuses_to_overwrite(project: Path) -> None:
     (project / "tests" / "test_cart_qasight.py").write_text("# mine\n")
     with Runner(project) as runner, pytest.raises(PipelineError, match="already exists"):
         Pipeline(
-            Options(target="shop/cart.py", root=project, level="quick", steps=("write",)),
+            Options(target="shop/cart.py", root=project, level="write", steps=("write",)),
             writer=FakeModel(),
             runner=runner,
         ).run()
@@ -387,25 +392,25 @@ def test_curve_medians_and_fit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert saved == 1 and len(problems) == 2
     data = store.curve(engine=engine)
     by_name = {lv["name"]: lv for lv in data["levels"]}
-    assert by_name["quick"] == {
-        "name": "quick",
+    assert by_name["write"] == {
+        "name": "write",
         "standard": True,
         "runs": 2,
         "tokens": 11_000,
         "quality": 62.0,
         "cost_usd": None,
     }
-    assert by_name["max"]["quality"] == 84.0
+    assert by_name["bug-hunt"]["quality"] == 84.0
     # The imported run's last point counts under its own level label.
     assert by_name["L3"]["standard"] is False
-    assert [lv["name"] for lv in data["levels"]] == ["quick", "balanced", "max", "L3"]
+    assert [lv["name"] for lv in data["levels"]] == ["write", "review", "bug-hunt", "L3"]
     assert data["baseline"] == 20.0 and data["runs"] == 3
     assert data["fit"]["scale"] > 0 and data["fit"]["power"] > 0
     # The fitted curve passes near the medians and flattens below 100.
     assert abs(store.predicted(data["fit"], 11_000) - 62) < 4
     assert abs(store.predicted(data["fit"], 85_000) - 84) < 4
     assert store.predicted(data["fit"], 10**9) <= 100.0
-    assert data["selected"] == "quick"
+    assert data["selected"] == "write"
     assert store.targets(engine=engine) == ["shop/cart.py"]
 
 
@@ -423,9 +428,9 @@ def test_one_curve_per_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert [m["model"] for m in data["models"]] == ["haiku", "opus"]
     opus = data["models"][1]
     assert [(lv["name"], lv["quality"]) for lv in opus["levels"]] == [
-        ("quick", 80.0),
-        ("balanced", 92.0),
-        ("max", 96.0),
+        ("write", 80.0),
+        ("review", 92.0),
+        ("bug-hunt", 96.0),
     ]
     assert opus["fit"]["scale"] > 0 and "lines" not in opus
     # Filtered to one model, the top-level levels and lines are that model's.
@@ -458,7 +463,7 @@ def test_cli_plan_and_bad_level() -> None:
     result = runner.invoke(app, ["write-tests", "--plan", "--quality", "quick", "--json"])
     assert result.exit_code == 0, result.output
     assert [s["id"] for s in json.loads(result.output)["steps"]] == list(
-        levels.LEVELS_BY_NAME["quick"].steps
+        levels.LEVELS_BY_NAME["write"].steps
     )
     bad = runner.invoke(app, ["write-tests", "x.py", "--quality", "ultra", "--json"])
     assert bad.exit_code == 2
@@ -492,8 +497,8 @@ def test_api_curve_and_level(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         app.dependency_overrides[test_writing_routes.get_ai_settings_store] = lambda: settings
         client = TestClient(app)
         body = client.get("/api/v1/ai/test-writing/curve").json()
-        assert body["selected"] == "balanced" and body["targets"] == ["shop/cart.py"]
-        assert [lv["name"] for lv in body["levels"]] == ["quick", "balanced", "max"]
+        assert body["selected"] == "review" and body["targets"] == ["shop/cart.py"]
+        assert [lv["name"] for lv in body["levels"]] == ["write", "review", "bug-hunt"]
         assert client.put("/api/v1/ai/test-writing/level", json={"level": "max"}).status_code == 401
         resp = client.put(
             "/api/v1/ai/test-writing/level",
@@ -501,10 +506,13 @@ def test_api_curve_and_level(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
             headers={"Authorization": "Bearer tok"},
         )
         assert resp.status_code == 200, resp.text
-        assert resp.json()["selected"] == "max" and settings.get().test_writing_level == "max"
+        assert (
+            resp.json()["selected"] == "bug-hunt"
+            and settings.get().test_writing_level == "bug-hunt"
+        )
         resp = client.put(
             "/api/v1/ai/test-writing/level",
-            json={"level": "quick", "model": "opus"},
+            json={"level": "write", "model": "opus"},
             headers={"Authorization": "Bearer tok"},
         )
         assert resp.json()["selected_model"] == "opus"
@@ -531,7 +539,7 @@ def test_a_failed_optional_step_is_skipped(project: Path) -> None:
                 raise AiProviderError("refused")
             return super().generate(request)
 
-    name, steps = levels.resolve_steps("balanced", None)
+    name, steps = levels.resolve_steps("review", None)
     with Runner(project) as runner:
         data = (
             Pipeline(
@@ -544,4 +552,4 @@ def test_a_failed_optional_step_is_skipped(project: Path) -> None:
         )
     assert data["error"] is None
     assert any(n.startswith("reviewer skipped: refused") for n in data["notes"])
-    assert [p["level"] for p in data["points"]][-1] == "balanced"
+    assert [p["level"] for p in data["points"]][-1] == "review"
