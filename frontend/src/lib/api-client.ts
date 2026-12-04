@@ -428,11 +428,15 @@ export const apiClient = {
     const query = target ? `?target=${encodeURIComponent(target)}` : "";
     return api<WriteTestsCurve>(`/api/v1/ai/test-writing/curve${query}`);
   },
-  setWriteTestsLevel(level: "quick" | "balanced" | "max", target?: string): Promise<WriteTestsCurve> {
+  setWriteTestsLevel(
+    level: "quick" | "balanced" | "max",
+    target?: string,
+    model?: string
+  ): Promise<WriteTestsCurve> {
     const query = target ? `?target=${encodeURIComponent(target)}` : "";
     return api<WriteTestsCurve>(`/api/v1/ai/test-writing/level${query}`, {
       method: "PUT",
-      body: JSON.stringify({ level })
+      body: JSON.stringify(model === undefined ? { level } : { level, model })
     });
   },
   getRunAiSummary(runId: string): Promise<AiSummaryResponse> {

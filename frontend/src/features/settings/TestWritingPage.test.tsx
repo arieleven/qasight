@@ -50,4 +50,36 @@ describe("TestWritingPage", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "This is the default" })).toBeInTheDocument());
     vi.unstubAllGlobals();
   });
+
+  it("draws one curve per model and saves the picked model and level together", async () => {
+    const level = (name: string, tokens: number, quality: number) => ({ name, standard: true, runs: 1, tokens, quality, cost_usd: null });
+    const MULTI = {
+      ...CURVE,
+      models: [
+        { model: "haiku", runs: 1, baseline: 18, levels: [level("quick", 40_000, 84), level("balanced", 120_000, 94), level("max", 250_000, 100)], fit: { baseline: 18, scale: 9000, power: 0.6 } },
+        { model: "opus", runs: 1, baseline: 18, levels: [level("quick", 60_000, 97), level("balanced", 180_000, 100), level("max", 400_000, 100)], fit: null }
+      ],
+      selected_model: "haiku"
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/ai/test-writing/level") && init?.method === "PUT") {
+        expect(JSON.parse(String(init.body))).toEqual({ level: "quick", model: "opus" });
+        return Promise.resolve({ ok: true, json: async () => ({ ...MULTI, selected: "quick", selected_model: "opus" }) });
+      }
+      return Promise.resolve({ ok: true, json: async () => MULTI });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderPage();
+
+    expect(await screen.findByRole("radio", { name: /haiku/ })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: /^haiku balanced: quality 94 at 120k tokens, 1 run/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^opus quick: quality 97 at 60k tokens, 1 run/ }));
+    expect(screen.getByRole("radio", { name: /opus/ })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Models compared")).toBeInTheDocument();
+    expect(screen.getByText(/--quality quick --model opus/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Make opus quick the default" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "This is the default" })).toBeInTheDocument());
+    vi.unstubAllGlobals();
+  });
 });

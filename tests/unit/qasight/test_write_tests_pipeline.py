@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -88,6 +89,11 @@ class FakeModel:
             text = "- nothing checks a quantity of exactly 1"
         elif prompt.startswith("Write a pytest"):
             text = "Here you go:\n```python\n" + FIRST + "```"
+        elif prompt.startswith("Each change below was planted, one at a time"):
+            # The no-op check: call every uncaught change equivalent.
+            ids = re.findall(r"^\[(\d+)\]", prompt, flags=re.M)
+            listed = [{"id": int(i), "reason": "same result for every input"} for i in ids]
+            text = "```json\n" + json.dumps({"equivalent": listed}) + "\n```"
         else:
             text = "```python\n" + FIXED + "```"
         return AiGenerationResult(
@@ -265,17 +271,25 @@ def test_quick_pipeline_end_to_end(project: Path) -> None:
 
     out = project / "tests" / "test_cart_qasight.py"
     assert data["out"] == "tests/test_cart_qasight.py" and out.read_text() == FIXED
-    # spec, write, one repair; the trust scan found nothing so it made no call.
-    assert [p.split()[0] for p in model.prompts] == ["List", "Write", "These"]
+    # spec, write, one repair; the trust scan found nothing so it made no call. Then the
+    # no-op check on the uncaught planted bugs, whose tokens stay off the curve.
+    assert [p.split()[0] for p in model.prompts] == ["List", "Write", "These", "Each"]
     assert data["calls"] == 3
     assert data["tokens"] == {"input": 330, "output": 150, "cache_read": 3000, "total": 480}
     assert data["cost_usd"] == pytest.approx(0.006)
+    assert data["judge_tokens"]["total"] == 160
     assert [(p["after"], p["level"]) for p in data["points"]] == [
         ("baseline", None),
         ("trust", "quick"),
     ]
     assert data["points"][1]["tokens"] == 480
+    # The judged changes leave the denominator at every point, the baseline too.
+    judged = data["score"]["equivalent"]
+    assert judged == len(data["equivalent"]) >= 1
+    assert data["quality"] == 100.0 > data["quality_raw"]
+    assert data["score"]["caught"] == data["score"]["mutants"]
     assert data["quality"] > data["baseline"]
+    assert all(e["reason"] and e["change"] for e in data["equivalent"])
     assert data["doubts"] == [] and data["error"] is None
     # The target is untouched after all the planted bugs.
     assert (project / "shop" / "cart.py").read_text() == CART
@@ -395,6 +409,37 @@ def test_curve_medians_and_fit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert store.targets(engine=engine) == ["shop/cart.py"]
 
 
+def test_one_curve_per_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    engine = create_engine(f"sqlite:///{tmp_path / 'h.db'}")
+    store.save(
+        _record("max", [10_000, 30_000, 80_000], [60, 75, 82]) | {"model": "haiku"},
+        engine=engine,
+    )
+    store.save(
+        _record("max", [20_000, 60_000, 160_000], [80, 92, 96]) | {"model": "opus"},
+        engine=engine,
+    )
+    data = store.curve(engine=engine)
+    assert [m["model"] for m in data["models"]] == ["haiku", "opus"]
+    opus = data["models"][1]
+    assert [(lv["name"], lv["quality"]) for lv in opus["levels"]] == [
+        ("quick", 80.0),
+        ("balanced", 92.0),
+        ("max", 96.0),
+    ]
+    assert opus["fit"]["scale"] > 0 and "lines" not in opus
+    # Filtered to one model, the top-level levels and lines are that model's.
+    only = store.curve(engine=engine, model="haiku")
+    assert only["runs"] == 1 and only["levels"][0]["quality"] == 60.0
+    assert {line["model"] for line in only["lines"]} == {"haiku"}
+    assert len(only["models"]) == 2
+    # The default model: environment, else the UI pick, else the provider's own.
+    assert store.default_model({"QASIGHT_WRITE_TESTS_MODEL": "sonnet"}) == (
+        "sonnet",
+        "QASIGHT_WRITE_TESTS_MODEL",
+    )
+
+
 def test_fit_needs_points_between_baseline_and_100() -> None:
     assert store.fit_curve(100.0, [(1000, 100.0)]) is None
     assert store.fit_curve(20.0, []) is None
@@ -457,6 +502,14 @@ def test_api_curve_and_level(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         )
         assert resp.status_code == 200, resp.text
         assert resp.json()["selected"] == "max" and settings.get().test_writing_level == "max"
+        resp = client.put(
+            "/api/v1/ai/test-writing/level",
+            json={"level": "quick", "model": "opus"},
+            headers={"Authorization": "Bearer tok"},
+        )
+        assert resp.json()["selected_model"] == "opus"
+        assert settings.get().test_writing_model == "opus"
+        assert resp.json()["models"][0]["model"] == "default"
         assert (
             client.put(
                 "/api/v1/ai/test-writing/level",

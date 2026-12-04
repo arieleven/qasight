@@ -1112,8 +1112,10 @@ Writes a pytest file for one Python file with a staged pipeline, scores it again
 qasight write-tests src/shop/cart.py                     # level from the curve's default, else balanced
 qasight write-tests src/shop/cart.py --quality max       # one run gives the quick, balanced and max points
 qasight write-tests src/shop/cart.py --spec ticket.md --quality quick
+qasight write-tests src/shop/cart.py -q max --model opus # Claude Code model aliases: haiku, sonnet, opus
 qasight write-tests --plan --quality balanced            # the steps a level runs; no model call
-qasight write-tests --curve [FILE] [--import runs.jsonl] # the recorded curve
+qasight write-tests --curve [FILE] [--import runs.jsonl] # the recorded curve, one per model
+qasight write-tests --curve --model sonnet               # one model's curve
 ```
 
 | Option | Meaning |
@@ -1123,15 +1125,16 @@ qasight write-tests --curve [FILE] [--import runs.jsonl] # the recorded curve
 | `--spec FILE` | Spec, ticket or docs the tests follow |
 | `--out FILE`, `--force` | Test file to write (default `tests/test_<name>_qasight.py`); refuses to replace one without `--force` |
 | `--tests FILE` | Existing tests to score with (default: the test files that import the target) |
-| `--provider`, `--model`, `--reviewer-model` | Model override; default is the `qasight ai setup` provider, else the Claude Code CLI with its own login (no key). `--reviewer-model` gives the reviewer step a different model |
+| `--provider`, `--model`, `--reviewer-model` | Model override; default is the `qasight ai setup` provider, else the Claude Code CLI with its own login (no key). Without `--model` (and `--provider`): `QASIGHT_WRITE_TESTS_MODEL` / `TESTO_WRITE_TESTS_MODEL` > the model picked on the curve in the UI > the provider's own. `--reviewer-model` gives the reviewer step (and the no-op check) a different model. With `--curve`, `--model` shows only that model's runs |
 | `--python PATH` | Interpreter that runs the tests (default: the one running qasight) |
 | `--max-mutants N` | Planted bugs (default 60); half guide the planted-bug step, half are kept for the score |
 | `--park-doubts` | Mark doubted tests `xfail(strict=True, reason="qasight-doubt: ...")` so the suite is green; by default they stay red |
 | `--measure-steps` | Score after every step, not only at the end of each level |
+| `--no-judge` | Skip the no-op check: by default one model call at the end names the uncaught held-out planted bugs that change no result (with a reason each), and they leave the score |
 | `--no-record` | Don't keep the run for the curve |
 | `--json` | The run record as JSON (on by itself for coding agents) |
 
-Quality is the share of held-out planted bugs that the related existing tests plus the new file catch, counting only tests that pass on the current code; the 0-token point is the existing tests alone. Tokens are input (with cache writes) plus output over every model call; cache reads and the API-price cost are reported apart. The target file is changed in place while a planted bug runs and always restored (`<file>.qasight-original` is put back on the next run if a process was killed). Python and pytest only for now.
+Quality is the share of held-out planted bugs that the related existing tests plus the new file catch, counting only tests that pass on the current code; the 0-token point is the existing tests alone. Planted changes that change no result (`x > 5` to `x >= 5` where both give the same value at 5) can't be caught by any test; the no-op check leaves them out of every point, and the run lists them under `equivalent` with the score before the check as `quality_raw`. Each model gets its own curve (`models` in the JSON), so the UI can compare them and save a model and level pair. Tokens are input (with cache writes) plus output over every model call; cache reads and the API-price cost are reported apart. The target file is changed in place while a planted bug runs and always restored (`<file>.qasight-original` is put back on the next run if a process was killed). Python and pytest only for now.
 
 Exit codes: `0` written; `1` written, and some tests fail because the code may be wrong (listed under `doubts`, the only part a person needs to read); `2` bad input, no model, or the test file already exists; `3` the model failed part-way (what was written is kept and reported).
 

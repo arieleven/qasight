@@ -27,6 +27,7 @@ from typing import Any, Final
 from .levels import DEFAULT_LEVEL, LEVEL_NAMES, LEVELS_BY_NAME, describe_levels, describe_steps
 
 LEVEL_ENV: Final[tuple[str, ...]] = ("QASIGHT_WRITE_TESTS_QUALITY", "TESTO_WRITE_TESTS_QUALITY")
+MODEL_ENV: Final[tuple[str, ...]] = ("QASIGHT_WRITE_TESTS_MODEL", "TESTO_WRITE_TESTS_MODEL")
 MAX_CURVE_RUNS = 500
 MAX_RUN_LINES = 60
 
@@ -160,6 +161,27 @@ def default_level(env: dict[str, str] | None = None) -> tuple[str, str]:
     return DEFAULT_LEVEL, "default"
 
 
+def default_model(env: dict[str, str] | None = None) -> tuple[str | None, str]:
+    """``(model, where it came from)``: environment, the model picked in the UI, else none.
+
+    None means the provider's own model (``qasight ai setup``, or Claude Code's default).
+    """
+    env = dict(os.environ if env is None else env)
+    for name in MODEL_ENV:
+        value = (env.get(name) or "").strip()
+        if value:
+            return value, name
+    try:
+        from qasight.services.ai.cli_settings import settings_store
+
+        picked = settings_store().get().test_writing_model.strip()
+    except Exception:  # noqa: BLE001 - a broken settings file never stops a run
+        picked = ""
+    if picked:
+        return picked, "the model picked on the curve in the UI"
+    return None, "default"
+
+
 # --- the curve ----------------------------------------------------------------
 
 
@@ -207,10 +229,8 @@ def fit_curve(baseline: float, points: list[tuple[float, float]]) -> dict[str, f
     return {"scale": round(best[1], 1), "power": round(best[2], 4)}
 
 
-def curve(
-    *, target: str | None = None, engine: Any = None, records: list[dict[str, Any]] | None = None
-) -> dict[str, Any]:
-    runs = records if records is not None else load(target=target, engine=engine)
+def _summary(runs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Baseline, per-level medians, run lines and the fitted curve of *runs*."""
     groups: dict[str, dict[str, list[float]]] = {}
     baselines: list[float] = []
     lines: list[dict[str, Any]] = []
@@ -258,7 +278,7 @@ def curve(
                     "created_at": record.get("created_at"),
                     "target": record.get("target"),
                     "level": record.get("level"),
-                    "model": record.get("model"),
+                    "model": model_of(record),
                     "source": record.get("source") or "cli",
                     "quality": _num(record.get("quality")),
                     "tokens": _tokens(record),
@@ -291,16 +311,53 @@ def curve(
                 if lv["standard"] and lv["quality"] is not None
             ],
         )
-    picked, picked_from = default_level()
     return {
-        "target": target,
         "runs": len(runs),
         "baseline": baseline,
         "levels": levels,
         "fit": {"baseline": baseline, **fit} if fit else None,
         "lines": lines,
+    }
+
+
+def model_of(record: dict[str, Any]) -> str:
+    """The model a record was written with (``default`` when the provider picked it)."""
+    model = str(record.get("model") or "").strip()
+    return model or "default"
+
+
+def curve(
+    *,
+    target: str | None = None,
+    model: str | None = None,
+    engine: Any = None,
+    records: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """The curve of every run (or one target's), plus one curve per model.
+
+    ``levels``, ``fit`` and ``lines`` cover the runs of *model* when given, else
+    all runs; ``models`` always lists every model with its own levels and fit, so
+    a reader can compare them and pick a model and level pair.
+    """
+    runs = records if records is not None else load(target=target, engine=engine)
+    by_model: dict[str, list[dict[str, Any]]] = {}
+    for record in runs:
+        by_model.setdefault(model_of(record), []).append(record)
+    models = [
+        {"model": name, **{k: v for k, v in _summary(group).items() if k != "lines"}}
+        for name, group in sorted(by_model.items())
+    ]
+    chosen = by_model.get(model, []) if model else runs
+    picked, picked_from = default_level()
+    picked_model, _model_from = default_model()
+    return {
+        "target": target,
+        "model": model,
+        **_summary(chosen),
+        "models": models,
         "selected": picked,
         "selected_from": picked_from,
+        "selected_model": picked_model,
         "level_definitions": describe_levels(),
         "step_definitions": describe_steps(),
     }

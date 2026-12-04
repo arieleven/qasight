@@ -176,3 +176,20 @@ def merge(ctx: Context, out_rel: str, tests: str, extra: str, catches: Sequence[
         + _code(tests, f"Current {out_rel}")
         + f"\n\n{ANSWER_FILE}"
     )
+
+
+def equivalent(ctx: Context, changes: Sequence[tuple[int, str]]) -> str:
+    listed = "\n".join(f"[{index}] {text}" for index, text in changes)
+    return (
+        "Each change below was planted, one at a time, in the code under test, and no test "
+        "noticed it. For each one, decide whether it changes ANY result the code can return or "
+        "raise, for any valid or invalid input. Call a change equivalent only when you can say "
+        "why no input tells the two versions apart (for example, both branches give the same "
+        "value at the boundary). If some input would show a difference, it is NOT equivalent, "
+        "even if the input is unusual. Don't write tests.\n\n"
+        f"Changes no test noticed:\n{listed}\n\n"
+        + _code(ctx.target.source, f"Source of {ctx.target.rel}")
+        + '\n\nAnswer with one ```json block: {"equivalent": [{"id": <number in brackets>, '
+        '"reason": "<why no input can tell them apart>"}]} listing only the equivalent ones '
+        "(an empty list if none)."
+    )

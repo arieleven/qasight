@@ -103,6 +103,7 @@ class Point:
     tokens: int
     quality: float | None
     cost_usd: float | None = None
+    caught: int | None = None
 
 
 @dataclass
@@ -127,6 +128,8 @@ class Options:
     park_doubts: bool = False
     measure_steps: bool = False
     tests: tuple[str, ...] = ()
+    # Ask the model, once at the end, which uncaught held-out bugs change nothing.
+    judge: bool = True
 
 
 @dataclass
@@ -150,6 +153,9 @@ class Result:
     duration_s: float
     error: str | None = None
     notes: list[str] = field(default_factory=list)
+    equivalent: list[dict[str, Any]] = field(default_factory=list)
+    quality_raw: float | None = None
+    judge_usage: Usage | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -175,6 +181,9 @@ class Result:
             "source": "cli",
             "error": self.error,
             "notes": self.notes,
+            "quality_raw": self.quality_raw,
+            "equivalent": self.equivalent,
+            "judge_tokens": self.judge_usage.to_dict() if self.judge_usage else None,
         }
 
 
@@ -218,6 +227,8 @@ class Pipeline:
         self._current: StepRun | None = None
         self._changed_since_score = True
         self._last_score: Score | None = None
+        self.equivalent: dict[int, str] = {}
+        self.judge_usage = Usage()
 
     # --- model calls -----------------------------------------------------
 
@@ -371,13 +382,17 @@ class Pipeline:
         if not self._changed_since_score and self.points:
             last = self.points[-1]
             self.points.append(
-                Point(after, level, self.usage.total, last.quality, self.usage.cost_usd)
+                Point(
+                    after, level, self.usage.total, last.quality, self.usage.cost_usd, last.caught
+                )
             )
             return
         self.progress(f"scoring after {after} ({len(self.held_out)} planted bugs)...")
         result = self.score()
         self.points.append(
-            Point(after, level, self.usage.total, result.quality, self.usage.cost_usd)
+            Point(
+                after, level, self.usage.total, result.quality, self.usage.cost_usd, result.caught
+            )
         )
         self._last_score = result
         self._changed_since_score = False
@@ -503,6 +518,73 @@ class Pipeline:
         self.step_mutation()
         self._note("reviewer, coverage and planted bugs again")
 
+    # --- equivalent planted bugs ------------------------------------------
+
+    def judge_equivalents(self) -> None:
+        """Ask which held-out bugs no test catches because they change nothing.
+
+        Some planted changes keep the behaviour (``> 5`` to ``>= 5`` where both
+        branches give the same result at 5), so no test can catch them and the
+        score could never reach 100. Once the pipeline is done writing, the model
+        sees only the held-out bugs that survived and names the ones that change no
+        result, with the reason; those leave the score's denominator at every
+        point. Nothing is written after this, so the held-out half stays unseen by
+        the steps that write tests. The raw score is kept as ``quality_raw``.
+        """
+        last = self._last_score
+        if last is None or last.quality is None or last.caught >= len(self.held_out):
+            return
+        alive = self.survivors(self.held_out)
+        if not alive:
+            return
+        self.progress(f"checking {len(alive)} uncaught planted bug(s) for no-op changes...")
+        before = Usage()
+        before.add(self.usage)
+        listed = [(m.index, mutant_diff(self.target.source, m)) for m in alive]
+        try:
+            answer = self._ask(
+                prompts.equivalent(self.ctx, listed), provider=self.reviewer or self.writer
+            )
+        except Exception as exc:  # noqa: BLE001 - the raw score stands
+            self.notes.append(f"no-op check skipped: {exc}")
+            return
+        finally:
+            self.judge_usage = Usage(
+                input=self.usage.input - before.input,
+                output=self.usage.output - before.output,
+                cache_read=self.usage.cache_read - before.cache_read,
+                cost_usd=None
+                if self.usage.cost_usd is None
+                else self.usage.cost_usd - (before.cost_usd or 0.0),
+                calls=self.usage.calls - before.calls,
+            )
+            # The check measures; it doesn't write tests, so its tokens stay off the curve.
+            self.usage = before
+        ids = {m.index for m in alive}
+        for match in fenced(answer, "json"):
+            try:
+                listed_json = json.loads(match).get("equivalent") or []
+            except (ValueError, AttributeError):
+                continue
+            for item in listed_json:
+                if not isinstance(item, dict):
+                    continue
+                try:
+                    index = int(item.get("id", ""))
+                except (TypeError, ValueError):
+                    continue
+                if index in ids and item.get("reason"):
+                    self.equivalent[index] = str(item["reason"])
+        if not self.equivalent:
+            return
+        total = len(self.held_out) - len(self.equivalent)
+        for point in self.points:
+            if point.caught is not None:
+                point.quality = _pct(point.caught, total)
+        self._last_score = Score(
+            _pct(last.caught, total), last.caught, total, last.tests, last.passing
+        )
+
     # --- the run ---------------------------------------------------------
 
     def _prepare(self) -> None:
@@ -570,6 +652,9 @@ class Pipeline:
             not self.points or self.points[-1].after != self.options.steps[-1]
         ):
             self._checkpoint(self.options.steps[-1] if error is None else "stopped", None)
+        raw = self.points[-1].quality if len(self.points) > 1 else None
+        if self.options.judge and error is None and self.tests is not None:
+            self.judge_equivalents()
         final = self._final(error)
         return Result(
             id=run_id,
@@ -585,7 +670,7 @@ class Pipeline:
             else None,
             usage=self.usage,
             quality=self.points[-1].quality if len(self.points) > 1 else None,
-            baseline=self.baseline,
+            baseline=self.points[0].quality if self.points else self.baseline,
             points=self.points,
             score=final["score"],
             doubts=final["doubts"],
@@ -593,6 +678,13 @@ class Pipeline:
             duration_s=time.monotonic() - started,
             error=error,
             notes=self.notes,
+            equivalent=[
+                {"change": mutant_diff(self.target.source, m), "reason": self.equivalent[m.index]}
+                for m in self.held_out
+                if m.index in self.equivalent
+            ],
+            quality_raw=raw,
+            judge_usage=self.judge_usage if self.judge_usage.calls else None,
         )
 
     def _final(self, error: str | None) -> dict[str, Any]:
@@ -613,7 +705,8 @@ class Pipeline:
         last = self._last_score
         return {
             "score": {
-                "mutants": len(self.held_out),
+                "mutants": len(self.held_out) - len(self.equivalent),
+                "equivalent": len(self.equivalent),
                 "caught": last.caught if last else 0,
                 "coverage_pct": coverage_pct,
                 "tests": checks.count_tests(self.tests or ""),

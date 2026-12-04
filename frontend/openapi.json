@@ -9719,7 +9719,7 @@
         "type": "object"
       },
       "WriteTestsCurveResponse": {
-        "description": "The cost and quality curve of ``qasight write-tests``: tokens on x, quality on y.",
+        "description": "The cost and quality curve of ``qasight write-tests``: tokens on x, quality on y.\n\n``levels``, ``fit`` and ``lines`` cover ``model``'s runs when it is set, else\nevery run; ``models`` holds one curve per model for comparing them.",
         "properties": {
           "baseline": {
             "anyOf": [
@@ -9763,6 +9763,24 @@
             "title": "Lines",
             "type": "array"
           },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/WriteTestsModelCurve"
+            },
+            "title": "Models",
+            "type": "array"
+          },
           "runs": {
             "title": "Runs",
             "type": "integer"
@@ -9774,6 +9792,17 @@
           "selected_from": {
             "title": "Selected From",
             "type": "string"
+          },
+          "selected_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Model"
           },
           "step_definitions": {
             "items": {
@@ -9803,14 +9832,17 @@
         },
         "required": [
           "target",
+          "model",
           "runs",
           "baseline",
           "levels",
           "fit",
           "lines",
+          "models",
           "targets",
           "selected",
           "selected_from",
+          "selected_model",
           "level_definitions",
           "step_definitions"
         ],
@@ -9934,12 +9966,74 @@
             ],
             "title": "Level",
             "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
           }
         },
         "required": [
           "level"
         ],
         "title": "WriteTestsLevelRequest",
+        "type": "object"
+      },
+      "WriteTestsModelCurve": {
+        "description": "One model's own curve: its baseline, level medians and fit.",
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WriteTestsFit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/WriteTestsLevelPoint"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "runs",
+          "baseline",
+          "levels",
+          "fit"
+        ],
+        "title": "WriteTestsModelCurve",
         "type": "object"
       },
       "WriteTestsStepDefinition": {
@@ -10128,6 +10222,25 @@
               "description": "Only runs on this file.",
               "title": "Target"
             }
+          },
+          {
+            "description": "Only runs with this model.",
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only runs with this model.",
+              "title": "Model"
+            }
           }
         ],
         "responses": {
@@ -10177,6 +10290,23 @@
                 }
               ],
               "title": "Target"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model"
             }
           }
         ],

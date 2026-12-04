@@ -8,7 +8,49 @@ import { SettingsTabs } from "./SettingsTabs";
 
 type Level = WriteTestsCurve["levels"][number];
 type Fit = NonNullable<WriteTestsCurve["fit"]>;
+type Line = WriteTestsCurve["lines"][number];
 type LevelName = "quick" | "balanced" | "max";
+
+/** One model's curve (or every run's, when only one model was used). */
+export type Series = {
+  model: string;
+  baseline: number | null;
+  levels: Level[];
+  fit: Fit | null;
+  lines: Line[];
+  color: number;
+};
+
+// Full class names, so Tailwind keeps them. The first is the brand colour.
+const STROKES = ["stroke-brand-400", "stroke-sky-400", "stroke-amber-400", "stroke-fuchsia-400", "stroke-emerald-300"];
+const FILLS = ["fill-brand-500", "fill-sky-400", "fill-amber-400", "fill-fuchsia-400", "fill-emerald-300"];
+const DOTS = ["bg-brand-500", "bg-sky-400", "bg-amber-400", "bg-fuchsia-400", "bg-emerald-300"];
+const color = (index: number) => index % STROKES.length;
+
+/** Every model's series from the curve response; one series for all runs when there's one model. */
+export function seriesOf(data: WriteTestsCurve): Series[] {
+  const models = data.models ?? [];
+  if (models.length <= 1) {
+    return [
+      {
+        model: models[0]?.model ?? "all",
+        baseline: data.baseline ?? null,
+        levels: data.levels,
+        fit: data.fit ?? null,
+        lines: data.lines,
+        color: 0
+      }
+    ];
+  }
+  return models.map((m, index) => ({
+    model: m.model,
+    baseline: m.baseline ?? null,
+    levels: m.levels,
+    fit: m.fit ?? null,
+    lines: data.lines.filter((line) => (line.model ?? "default") === m.model),
+    color: color(index)
+  }));
+}
 
 const WIDE = 640;
 const NARROW = 360;
@@ -63,44 +105,63 @@ function isLevelName(name: string): name is LevelName {
 /**
  * Tokens on x, quality on y. Each recorded run is a faint line; each level is a
  * point at its median, and the fitted curve shows the gains getting smaller as it
- * nears the dashed 100 line. Points are buttons: picking one shows what the level
- * runs and lets an admin make it the default.
+ * nears the dashed 100 line. With several models each has its own curve in its own
+ * colour; the active one is drawn on top with its runs. Points are buttons: picking
+ * one picks that model and level, shows what the level runs and lets an admin make
+ * the pair the default.
  */
 function CurveChart({
-  data,
+  series,
+  active,
   picked,
   onPick
 }: {
-  data: WriteTestsCurve;
+  series: Series[];
+  active: string;
   picked: string;
-  onPick: (name: string) => void;
+  onPick: (model: string, level: string) => void;
 }) {
   const W = useChartWidth();
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
+  const multi = series.length > 1;
+  const main = series.find((s) => s.model === active) ?? series[0];
   const maxTokens = niceMax(
     Math.max(
-      ...data.levels.map((l) => l.tokens),
-      ...data.lines.flatMap((line) => line.points.map((p) => p.tokens)),
+      ...series.flatMap((s) => s.levels.map((l) => l.tokens)),
+      ...main.lines.flatMap((line) => line.points.map((p) => p.tokens)),
       1
     ) * 1.08
   );
   const x = (t: number) => PAD.left + (t / maxTokens) * innerW;
   const y = (q: number) => PAD.top + innerH - (Math.max(0, Math.min(100, q)) / 100) * innerH;
-  const curve = useMemo(() => {
-    if (!data.fit) return null;
-    const steps = 60;
-    return Array.from({ length: steps + 1 }, (_, i) => {
-      const t = (i / steps) * maxTokens;
-      return `${i === 0 ? "M" : "L"}${x(t).toFixed(1)},${y(fitted(data.fit as Fit, t)).toFixed(1)}`;
-    }).join(" ");
+  const curves = useMemo(
+    () =>
+      series.map((s) => {
+        if (!s.fit) return null;
+        const steps = 60;
+        return Array.from({ length: steps + 1 }, (_, i) => {
+          const t = (i / steps) * maxTokens;
+          return `${i === 0 ? "M" : "L"}${x(t).toFixed(1)},${y(fitted(s.fit as Fit, t)).toFixed(1)}`;
+        }).join(" ");
+      }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data.fit, maxTokens, W]);
+    [series, maxTokens, W]
+  );
   const xTicks = tokenTicks(maxTokens, W === NARROW ? [3, 2] : [5, 4, 6, 3, 2]);
   const yTicks = [0, 25, 50, 75, 100];
-  const standard = data.levels.filter((l) => l.standard && l.quality !== null && l.quality !== undefined);
-  const others = data.levels.filter((l) => !l.standard && l.quality !== null && l.quality !== undefined);
-  const describe = standard.map((l) => `${l.name} ${l.quality} at ${formatTokens(l.tokens)} tokens`).join(", ");
+  const measuredOf = (s: Series) => s.levels.filter((l) => l.quality !== null && l.quality !== undefined);
+  const describe = series
+    .map(
+      (s) =>
+        (multi ? `${s.model}: ` : "") +
+        measuredOf(s)
+          .filter((l) => l.standard)
+          .map((l) => `${l.name} ${l.quality} at ${formatTokens(l.tokens)} tokens`)
+          .join(", ")
+    )
+    .join("; ");
+  const order = [...series.filter((s) => s.model !== main.model), main];
 
   return (
     <svg
@@ -108,7 +169,7 @@ function CurveChart({
       viewBox={`0 0 ${W} ${H}`}
       width="100%"
       role="group"
-      aria-label={`Quality against tokens. ${data.baseline !== null && data.baseline !== undefined ? `Existing tests ${data.baseline}. ` : ""}${describe}`}
+      aria-label={`Quality against tokens. ${main.baseline !== null ? `Existing tests ${main.baseline}. ` : ""}${describe}`}
       className="select-none overflow-visible"
     >
       {yTicks.map((t) => (
@@ -142,7 +203,7 @@ function CurveChart({
         quality
       </text>
 
-      {data.lines.map((line, index) =>
+      {main.lines.map((line, index) =>
         line.points.length > 1 ? (
           <polyline
             key={line.id ?? index}
@@ -155,70 +216,93 @@ function CurveChart({
           />
         ) : null
       )}
-      {curve ? <path d={curve} fill="none" pointerEvents="none" className="stroke-brand-400" strokeWidth={2.5} strokeLinecap="round" /> : null}
+      {order.map((s) => {
+        const path = curves[series.indexOf(s)];
+        const isMain = s.model === main.model;
+        return path ? (
+          <path
+            key={`fit-${s.model}`}
+            d={path}
+            fill="none"
+            pointerEvents="none"
+            className={STROKES[s.color]}
+            strokeOpacity={isMain ? 1 : 0.45}
+            strokeWidth={isMain ? 2.5 : 1.75}
+            strokeLinecap="round"
+          />
+        ) : null;
+      })}
 
-      {data.baseline !== null && data.baseline !== undefined ? (
+      {main.baseline !== null ? (
         <g pointerEvents="none">
-          <circle cx={x(0)} cy={y(data.baseline)} r={5} className="fill-ink-300" />
-          <text x={x(0) + 9} y={y(data.baseline) + 16} className="fill-ink-300" fontSize={12}>
-            existing tests {data.baseline}
+          <circle cx={x(0)} cy={y(main.baseline)} r={5} className="fill-ink-300" />
+          <text x={x(0) + 9} y={y(main.baseline) + 16} className="fill-ink-300" fontSize={12}>
+            existing tests {main.baseline}
           </text>
         </g>
       ) : null}
 
-      {others.map((level) => (
-        <g key={`o-${level.name}`} pointerEvents="none">
-          <circle cx={x(level.tokens)} cy={y(level.quality as number)} r={4} className="fill-ink-400" />
-          <text x={x(level.tokens) + 7} y={y(level.quality as number) + 4} className="fill-ink-400" fontSize={11}>
-            {level.name}
-          </text>
-        </g>
-      ))}
-
-      {standard.map((level) => {
-        const active = level.name === picked;
-        const cx = x(level.tokens);
-        const cy = y(level.quality as number);
-        const labelLeft = cx > W - PAD.right - (W === NARROW ? 90 : 120);
-        return (
-          <g
-            key={level.name}
-            role="button"
-            tabIndex={0}
-            aria-pressed={active}
-            aria-label={`${level.name}: quality ${level.quality} at ${formatTokens(level.tokens)} tokens, ${level.runs} run${level.runs === 1 ? "" : "s"}`}
-            className="cursor-pointer [&:focus-visible>circle:first-child]:stroke-white"
-            style={{ outline: "none" }}
-            onClick={() => onPick(level.name)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                onPick(level.name);
-              }
-            }}
-          >
-            <circle cx={cx} cy={cy} r={16} className="fill-transparent stroke-transparent" strokeWidth={2} />
-            <circle
-              cx={cx}
-              cy={cy}
-              r={active ? 9 : 7}
-              className={active ? "fill-brand-300 stroke-ink-950" : "fill-brand-500 stroke-ink-950"}
-              strokeWidth={2}
-            />
-            {active ? <circle cx={cx} cy={cy} r={14} fill="none" className="stroke-brand-300/60" strokeWidth={2} /> : null}
-            {/* Below the point: the curve rises to the right, so the space under it is free. */}
-            <text
-              x={labelLeft ? cx - 10 : cx + 10}
-              y={cy + 26}
-              textAnchor={labelLeft ? "end" : "start"}
-              className={active ? "fill-white" : "fill-ink-200"}
-              fontSize={13}
-              fontWeight={600}
+      {order.map((s) => {
+        const isMain = s.model === main.model;
+        return measuredOf(s).map((level) => {
+          const cx = x(level.tokens);
+          const cy = y(level.quality as number);
+          if (!level.standard) {
+            return isMain ? (
+              <g key={`o-${s.model}-${level.name}`} pointerEvents="none">
+                <circle cx={cx} cy={cy} r={4} className="fill-ink-400" />
+                <text x={cx + 7} y={cy + 4} className="fill-ink-400" fontSize={11}>
+                  {level.name}
+                </text>
+              </g>
+            ) : null;
+          }
+          const activePoint = isMain && level.name === picked;
+          const labelLeft = cx > W - PAD.right - (W === NARROW ? 90 : 120);
+          const name = multi ? `${s.model} ${level.name}` : level.name;
+          return (
+            <g
+              key={`${s.model}-${level.name}`}
+              role="button"
+              tabIndex={0}
+              aria-pressed={activePoint}
+              aria-label={`${name}: quality ${level.quality} at ${formatTokens(level.tokens)} tokens, ${level.runs} run${level.runs === 1 ? "" : "s"}`}
+              className="cursor-pointer [&:focus-visible>circle:first-child]:stroke-white"
+              style={{ outline: "none" }}
+              onClick={() => onPick(s.model, level.name)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onPick(s.model, level.name);
+                }
+              }}
             >
-              {level.name} {level.quality}
-            </text>
-          </g>
-        );
+              <circle cx={cx} cy={cy} r={isMain ? 16 : 11} className="fill-transparent stroke-transparent" strokeWidth={2} />
+              <circle
+                cx={cx}
+                cy={cy}
+                r={activePoint ? 9 : isMain ? 7 : 5}
+                className={`${activePoint ? "fill-brand-300" : FILLS[s.color]} stroke-ink-950`}
+                fillOpacity={isMain ? 1 : 0.6}
+                strokeWidth={2}
+              />
+              {activePoint ? <circle cx={cx} cy={cy} r={14} fill="none" className="stroke-brand-300/60" strokeWidth={2} /> : null}
+              {/* Below the point: the curve rises to the right, so the space under it is free. */}
+              {isMain ? (
+                <text
+                  x={labelLeft ? cx - 10 : cx + 10}
+                  y={cy + 26}
+                  textAnchor={labelLeft ? "end" : "start"}
+                  className={activePoint ? "fill-white" : "fill-ink-200"}
+                  fontSize={13}
+                  fontWeight={600}
+                >
+                  {level.name} {level.quality}
+                </text>
+              ) : null}
+            </g>
+          );
+        });
       })}
     </svg>
   );
@@ -237,25 +321,37 @@ export function TestWritingPage() {
   const isExample = useIsDemoExample("test-writing");
   const [target, setTarget] = useState<string>("");
   const [picked, setPicked] = useState<string | null>(null);
+  const [pickedModel, setPickedModel] = useState<string | null>(null);
   const query = useQuery({
     queryKey: ["test-writing-curve", target],
     queryFn: () => apiClient.getWriteTestsCurve(target || undefined)
   });
   const save = useMutation({
-    mutationFn: (level: LevelName) => apiClient.setWriteTestsLevel(level, target || undefined),
+    mutationFn: ({ level, model }: { level: LevelName; model?: string }) =>
+      apiClient.setWriteTestsLevel(level, target || undefined, model),
     onSuccess: (data) => queryClient.setQueryData(["test-writing-curve", target], data)
   });
   const data = query.data;
+  const series = useMemo(() => (data ? seriesOf(data) : []), [data]);
+  const multi = series.length > 1;
+  const savedModel = data?.selected_model ?? null;
+  const activeModel =
+    pickedModel ??
+    (savedModel && series.some((s) => s.model === savedModel) ? savedModel : series[0]?.model ?? "all");
+  const active = series.find((s) => s.model === activeModel) ?? series[0];
   const current = picked ?? data?.selected ?? "balanced";
   const definition = data?.level_definitions.find((l) => l.name === current);
   const stepTitles = new Map((data?.step_definitions ?? []).map((s) => [s.id, s]));
-  const measured = data?.levels.find((l) => l.name === current);
-  const command = `qasight write-tests src/your_module.py --quality ${isLevelName(current) ? current : "balanced"}`;
+  const measured = active?.levels.find((l) => l.name === current);
+  const modelFlag = multi && activeModel !== "default" ? ` --model ${activeModel}` : "";
+  const command = `qasight write-tests src/your_module.py --quality ${isLevelName(current) ? current : "balanced"}${modelFlag}`;
+  const pairIsDefault = current === data?.selected && (!multi || activeModel === (savedModel ?? "default"));
+  const pairName = multi ? `${activeModel} ${current}` : current;
 
   const rows: { level: Level; gain: string }[] = [];
   let previous: { tokens: number; quality: number } | null =
-    data?.baseline !== null && data?.baseline !== undefined ? { tokens: 0, quality: data.baseline } : null;
-  for (const level of data?.levels.filter((l) => l.standard) ?? []) {
+    active && active.baseline !== null ? { tokens: 0, quality: active.baseline } : null;
+  for (const level of active?.levels.filter((l) => l.standard) ?? []) {
     rows.push({ level, gain: gainPer10k(level, previous) });
     if (level.quality !== null && level.quality !== undefined) previous = { tokens: level.tokens, quality: level.quality };
   }
@@ -314,16 +410,52 @@ export function TestWritingPage() {
                   Quality is the share of planted bugs the tests catch. Each step costs more tokens and adds less, so the
                   curve flattens toward 100. Pick a point to see what it runs.
                 </p>
-                <CurveChart data={data} picked={current} onPick={setPicked} />
+                {multi ? (
+                  <div role="radiogroup" aria-label="Model" className="mb-3 flex flex-wrap gap-2">
+                    {series.map((s) => (
+                      <button
+                        key={s.model}
+                        type="button"
+                        role="radio"
+                        aria-checked={s.model === activeModel}
+                        onClick={() => setPickedModel(s.model)}
+                        className={[
+                          "flex items-center gap-2 rounded-full border px-3 py-1 text-sm font-semibold transition-colors",
+                          s.model === activeModel
+                            ? "border-white/40 bg-white/10 text-white"
+                            : "border-white/15 text-ink-300 hover:text-white"
+                        ].join(" ")}
+                      >
+                        <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${DOTS[s.color]}`} />
+                        {s.model}
+                        {s.model === savedModel ? <span className="text-xs font-normal text-brand-300">default</span> : null}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                <CurveChart
+                  series={series}
+                  active={activeModel}
+                  picked={current}
+                  onPick={(model, level) => {
+                    setPickedModel(model);
+                    setPicked(level);
+                  }}
+                />
                 <p className="mt-2 text-xs text-ink-400">
                   {data.runs} run{data.runs === 1 ? "" : "s"}
-                  {data.target ? ` on ${data.target}` : ""}. Points are medians; faint lines are single runs.
+                  {data.target ? ` on ${data.target}` : ""}
+                  {multi ? ` with ${series.length} models, one curve each` : ""}. Points are medians; faint lines are single
+                  runs{multi ? ` of ${activeModel}` : ""}.
                 </p>
               </>
             )}
           </Card>
 
-          <Card title={definition ? `${definition.title}: ${definition.when}` : "Level"} copy={false}>
+          <Card
+            title={definition ? `${multi ? `${activeModel}, ` : ""}${definition.title}: ${definition.when}` : "Level"}
+            copy={false}
+          >
             <div className="grid gap-4 md:grid-cols-[1fr_auto] md:items-start">
               <div className="grid gap-3">
                 <div role="radiogroup" aria-label="Quality level" className="flex flex-wrap gap-2">
@@ -375,15 +507,24 @@ export function TestWritingPage() {
               <div className="grid gap-2 md:w-56">
                 <button
                   type="button"
-                  disabled={!isLevelName(current) || current === data.selected || save.isPending}
-                  onClick={() => isLevelName(current) && save.mutate(current)}
+                  disabled={!isLevelName(current) || pairIsDefault || save.isPending}
+                  onClick={() =>
+                    isLevelName(current) && save.mutate({ level: current, model: multi ? activeModel : undefined })
+                  }
                   className="rounded-xl bg-brand-500 px-4 py-2 text-sm font-semibold text-ink-950 transition-colors hover:bg-brand-400 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {current === data.selected ? "This is the default" : save.isPending ? "Saving…" : `Make ${current} the default`}
+                  {pairIsDefault ? "This is the default" : save.isPending ? "Saving…" : `Make ${pairName} the default`}
                 </button>
                 <p className="text-xs text-ink-400">
-                  Used by <code>qasight write-tests</code> when no <code>--quality</code> is given. Now: {data.selected} (
-                  {data.selected_from}).
+                  Used by <code>qasight write-tests</code> when no <code>--quality</code>
+                  {multi ? (
+                    <>
+                      {" "}
+                      or <code>--model</code>
+                    </>
+                  ) : null}{" "}
+                  is given. Now: {data.selected}
+                  {multi ? ` with ${savedModel ?? "the provider's own model"}` : ""} ({data.selected_from}).
                 </p>
                 {save.isError ? <p className="text-xs text-red-300">{String(save.error)}</p> : null}
               </div>
@@ -391,7 +532,7 @@ export function TestWritingPage() {
           </Card>
 
           {rows.length ? (
-            <Card title="What each level buys">
+            <Card title={multi ? `What each level buys with ${activeModel}` : "What each level buys"}>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead className="text-xs text-ink-400">
@@ -406,12 +547,12 @@ export function TestWritingPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-fade">
-                    {data.baseline !== null && data.baseline !== undefined ? (
+                    {active && active.baseline !== null ? (
                       <tr>
                         <td className="py-2 pr-3 text-ink-300">existing tests</td>
                         <td className="hidden py-2 pr-3 text-ink-400 sm:table-cell">0</td>
                         <td className="py-2 pr-3 text-right tabular-nums text-ink-300">0</td>
-                        <td className="py-2 pr-3 text-right tabular-nums text-ink-300">{data.baseline}</td>
+                        <td className="py-2 pr-3 text-right tabular-nums text-ink-300">{active.baseline}</td>
                         <td />
                       </tr>
                     ) : null}
@@ -432,6 +573,58 @@ export function TestWritingPage() {
             </Card>
           ) : null}
 
+          {multi ? (
+            <Card title="Models compared">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="text-xs text-ink-400">
+                    <tr>
+                      <th className="py-2 pr-3 font-medium">Model</th>
+                      {(data.level_definitions ?? []).map((d) => (
+                        <th key={d.name} className="py-2 pr-3 text-right font-medium">
+                          {d.title}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-fade">
+                    {series.map((s) => (
+                      <tr key={s.model}>
+                        <td className="py-2 pr-3 font-semibold text-ink-100">
+                          <span aria-hidden className={`mr-2 inline-block h-2.5 w-2.5 rounded-full ${DOTS[s.color]}`} />
+                          {s.model}
+                        </td>
+                        {(data.level_definitions ?? []).map((d) => {
+                          const level = s.levels.find((l) => l.name === d.name);
+                          return (
+                            <td key={d.name} className="py-2 pr-3 text-right tabular-nums">
+                              {level && level.quality !== null && level.quality !== undefined ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPickedModel(s.model);
+                                    setPicked(d.name);
+                                  }}
+                                  className="text-white hover:text-brand-300"
+                                  aria-label={`${s.model} ${d.name}: quality ${level.quality} at ${formatTokens(level.tokens)} tokens`}
+                                >
+                                  {level.quality}
+                                  <span className="ml-1 text-xs text-ink-400">{formatTokens(level.tokens)}</span>
+                                </button>
+                              ) : (
+                                <span className="text-ink-500">-</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          ) : null}
+
           {data.lines.length ? (
             <Card title="Recent runs" collapsible defaultOpen={false} collapsedSummary={`${data.lines.length} recorded`}>
               <ul className="divide-fade text-sm">
@@ -439,6 +632,7 @@ export function TestWritingPage() {
                   <li key={line.id ?? index} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2">
                     <span className="min-w-0 truncate font-mono text-xs text-ink-200">{line.target}</span>
                     <span className="text-xs text-ink-400">
+                      {multi && line.model ? `${line.model} · ` : ""}
                       {line.level} · quality {line.quality ?? "?"} · {formatTokens(line.tokens)} tokens
                       {line.doubts ? ` · ${line.doubts} doubt${line.doubts === 1 ? "" : "s"}` : ""}
                       {line.source === "import" ? " · imported" : ""}

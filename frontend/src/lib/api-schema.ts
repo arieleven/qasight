@@ -4945,6 +4945,9 @@ export interface components {
         /**
          * WriteTestsCurveResponse
          * @description The cost and quality curve of ``qasight write-tests``: tokens on x, quality on y.
+         *
+         *     ``levels``, ``fit`` and ``lines`` cover ``model``'s runs when it is set, else
+         *     every run; ``models`` holds one curve per model for comparing them.
          */
         WriteTestsCurveResponse: {
             /** Baseline */
@@ -4956,12 +4959,18 @@ export interface components {
             levels: components["schemas"]["WriteTestsLevelPoint"][];
             /** Lines */
             lines: components["schemas"]["WriteTestsCurveLine"][];
+            /** Model */
+            model: string | null;
+            /** Models */
+            models: components["schemas"]["WriteTestsModelCurve"][];
             /** Runs */
             runs: number;
             /** Selected */
             selected: string;
             /** Selected From */
             selected_from: string;
+            /** Selected Model */
+            selected_model: string | null;
             /** Step Definitions */
             step_definitions: components["schemas"]["WriteTestsStepDefinition"][];
             /** Target */
@@ -5014,6 +5023,23 @@ export interface components {
              * @enum {string}
              */
             level: "quick" | "balanced" | "max";
+            /** Model */
+            model?: string | null;
+        };
+        /**
+         * WriteTestsModelCurve
+         * @description One model's own curve: its baseline, level medians and fit.
+         */
+        WriteTestsModelCurve: {
+            /** Baseline */
+            baseline: number | null;
+            fit: components["schemas"]["WriteTestsFit"] | null;
+            /** Levels */
+            levels: components["schemas"]["WriteTestsLevelPoint"][];
+            /** Model */
+            model: string;
+            /** Runs */
+            runs: number;
         };
         /** WriteTestsStepDefinition */
         WriteTestsStepDefinition: {
@@ -5148,6 +5174,8 @@ export interface operations {
             query?: {
                 /** @description Only runs on this file. */
                 target?: string | null;
+                /** @description Only runs with this model. */
+                model?: string | null;
             };
             header?: never;
             path?: never;
@@ -5179,6 +5207,7 @@ export interface operations {
         parameters: {
             query?: {
                 target?: string | null;
+                model?: string | null;
             };
             header?: never;
             path?: never;

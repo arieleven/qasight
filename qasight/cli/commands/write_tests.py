@@ -80,27 +80,41 @@ def _providers(
     return writer, reviewer
 
 
+def _level_line(level: dict[str, Any], selected: str | None, indent: str = "  ") -> str:
+    mark = "  <- default" if level["name"] == selected else ""
+    cost = f"  ${level['cost_usd']:.2f}" if level.get("cost_usd") else ""
+    return (
+        f"{indent}{level['name']:<16} quality {level['quality']:>5}   tokens {level['tokens']:>7,}"
+        f"{cost}   ({level['runs']} run(s)){mark}"
+    )
+
+
 def _curve_text(data: dict[str, Any]) -> str:
     from qasight.services.test_writing.store import predicted
 
     if not data["runs"]:
         return "No test-writing runs recorded yet. Run `qasight write-tests FILE --quality max` to get the curve."
-    lines = [
-        f"Cost and quality curve ({data['runs']} run(s){', ' + data['target'] if data['target'] else ''}):"
-    ]
+    scope = ", ".join(x for x in (data["target"], data.get("model")) if x)
+    lines = [f"Cost and quality curve ({data['runs']} run(s){', ' + scope if scope else ''}):"]
     if data["baseline"] is not None:
         lines.append(f"  existing tests   quality {data['baseline']:>5}   tokens       0")
     for level in data["levels"]:
-        mark = "  <- default" if level["name"] == data["selected"] else ""
-        lines.append(
-            f"  {level['name']:<16} quality {level['quality']:>5}   tokens {level['tokens']:>7,}   "
-            f"({level['runs']} run(s)){mark}"
-        )
+        lines.append(_level_line(level, data["selected"]))
     if data["fit"]:
         at = [10_000, 50_000, 200_000]
         guesses = ", ".join(f"{t:,} tokens -> {predicted(data['fit'], t)}" for t in at)
         lines.append(f"  fitted curve: {guesses}")
-    lines.append(f"Default level: {data['selected']} ({data['selected_from']}).")
+    models = data.get("models") or []
+    if len(models) > 1 and not data.get("model"):
+        lines.append("Per model (pick one with --model):")
+        for curve in models:
+            mark = "  <- default" if curve["model"] == data.get("selected_model") else ""
+            lines.append(f"  {curve['model']}{mark}")
+            lines += [_level_line(level, None, "    ") for level in curve["levels"]]
+    picked_model = data.get("selected_model") or "the provider's own"
+    lines.append(
+        f"Default level: {data['selected']} ({data['selected_from']}); model: {picked_model}."
+    )
     return "\n".join(lines)
 
 
@@ -118,6 +132,12 @@ def _result_text(result: dict[str, Any]) -> str:
             f"Quality {result['quality']}: the tests catch {score['caught']} of {score['mutants']} "
             f"planted bugs{since}."
         )
+    if result.get("equivalent"):
+        lines.append(
+            f"Left out of the score: {len(result['equivalent'])} planted change(s) that change no "
+            f"result (score without this check: {result.get('quality_raw')}):"
+        )
+        lines += [f"  {e['change'].lstrip('- ')}: {e['reason']}" for e in result["equivalent"]]
     cost = f" (about ${result['cost_usd']:.2f} at API prices)" if result.get("cost_usd") else ""
     lines.append(f"Tokens {result['tokens']['total']:,} in {result['calls']} model call(s){cost}.")
     curve = [
@@ -168,7 +188,12 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
     provider: str = typer.Option(
         None, "--provider", help="Override the provider (claude_code needs no key)."
     ),
-    model: str = typer.Option(None, "--model", help="Model that writes the tests."),
+    model: str = typer.Option(
+        None,
+        "--model",
+        help="Model that writes the tests, e.g. haiku, sonnet, opus (default: the one picked "
+        "on the curve, else the provider's). With --curve: only that model's runs.",
+    ),
     reviewer_model: str = typer.Option(
         None,
         "--reviewer-model",
@@ -199,6 +224,11 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         exists=True,
         dir_okay=False,
     ),
+    no_judge: bool = typer.Option(
+        False,
+        "--no-judge",
+        help="Don't ask the model which uncaught planted bugs change nothing (one call).",
+    ),
     no_record: bool = typer.Option(False, "--no-record", help="Don't keep this run for the curve."),
     json_out: bool = typer.Option(False, "--json", help="Machine-readable output."),
 ) -> None:
@@ -220,7 +250,7 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
                 typer.echo(f"Imported {saved} run(s) from {import_file}.", err=True)
                 for problem in problems[:10]:
                     typer.echo(f"  skipped {problem}", err=True)
-        data = store.curve(target=target)
+        data = store.curve(target=target, model=model)
         typer.echo(json.dumps(data, indent=2) if as_json else _curve_text(data))
         return
 
@@ -259,6 +289,8 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
     from qasight.services.test_writing.pipeline import Options, Pipeline, PipelineError
     from qasight.services.test_writing.runner import Runner
 
+    if model is None and provider is None:
+        model, _where = store.default_model()
     try:
         writer, reviewer = _providers(provider, model, reviewer_model)
     except (RuntimeError, ValueError, AiProviderError) as exc:
@@ -277,6 +309,7 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         park_doubts=park_doubts,
         measure_steps=measure_steps,
         tests=tuple(tests or ()),
+        judge=not no_judge,
     )
 
     def progress(message: str) -> None:

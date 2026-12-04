@@ -1679,21 +1679,40 @@ class WriteTestsStepDefinition(ApiModel):
     calls_model: bool
 
 
+class WriteTestsModelCurve(ApiModel):
+    """One model's own curve: its baseline, level medians and fit."""
+
+    model: str
+    runs: int
+    baseline: float | None = None
+    levels: list[WriteTestsLevelPoint]
+    fit: WriteTestsFit | None = None
+
+
 class WriteTestsCurveResponse(ApiModel):
-    """The cost and quality curve of ``qasight write-tests``: tokens on x, quality on y."""
+    """The cost and quality curve of ``qasight write-tests``: tokens on x, quality on y.
+
+    ``levels``, ``fit`` and ``lines`` cover ``model``'s runs when it is set, else
+    every run; ``models`` holds one curve per model for comparing them.
+    """
 
     target: str | None = None
+    model: str | None = None
     runs: int
     baseline: float | None = None
     levels: list[WriteTestsLevelPoint]
     fit: WriteTestsFit | None = None
     lines: list[WriteTestsCurveLine]
+    models: list[WriteTestsModelCurve] = Field(default_factory=list)
     targets: list[str] = Field(default_factory=list)
     selected: str
     selected_from: str
+    selected_model: str | None = None
     level_definitions: list[WriteTestsLevelDefinition]
     step_definitions: list[WriteTestsStepDefinition]
 
 
 class WriteTestsLevelRequest(ApiModel):
     level: Literal["quick", "balanced", "max"]
+    # The model to write with ("" = the provider's own); left as it is when omitted.
+    model: str | None = Field(None, max_length=200)
