@@ -106,6 +106,16 @@ def _run_summary(run: CompletedRunView) -> dict[str, Any]:
     }
 
 
+def _receipt(run: Any) -> dict[str, Any] | None:
+    """Whether ``run`` measured the checkout as it is now (services/run_receipt.py)."""
+    try:
+        from qasight.services.run_receipt import receipt
+
+        return receipt(run)
+    except Exception:  # noqa: BLE001 — the comparison stands without it
+        return None
+
+
 class HistoryTools:
     """The MCP tools, callable directly (tests) or through :func:`build_server`.
 
@@ -426,6 +436,7 @@ class HistoryTools:
             "test_changes": counts,
             "changes": changes[:MAX_ITEMS],
             "truncated": len(changes) > MAX_ITEMS,
+            "receipt": _receipt(current),
         }
 
     def project_health(self, cycle: str | None = None) -> dict[str, Any]:

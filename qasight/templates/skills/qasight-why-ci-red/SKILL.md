@@ -47,3 +47,15 @@ brief; don't describe a cause the evidence doesn't show.
 If you go on to fix a failure, fix the root cause. Never raise a timeout, add a retry,
 loosen an assertion, skip or quarantine a test to make CI green, unless the person asks
 for exactly that.
+
+- **Don't edit the test to make it pass.** If you think the test itself is wrong, stop
+  and say why, with what the code does and what the test expects.
+- **Don't change source code just to match a test's number or string.** If the only fix
+  you can find swaps one literal (an exit code, a constant, a message) so the test
+  passes, the test may be the wrong one: stop and say so instead.
+- **Never say the tests pass without a QASight run of this code.** Run them
+  (`qasight run --cycle NAME --json`) and quote the run id. `qasight summary --json`
+  shows `receipt.measured_on_current_code`: if it is `false`, run them again.
+- After the fix, read the run's `expectations` warnings. `fixed_by_test_edit`,
+  `fixed_by_literal_change` and `new_skip_markers` mean the green needs an explanation:
+  give it, or undo the change.

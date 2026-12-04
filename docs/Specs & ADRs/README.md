@@ -2,7 +2,7 @@
 type: spec
 status: current
 created: 2026-06-25
-updated: 2026-11-29
+updated: 2026-12-04
 ---
 
 # Specs & ADRs
@@ -27,6 +27,7 @@ Design decisions that still describe the code. The code is the source of truth; 
 | Go uploader: `qasight-upload`, one static binary that sends results to a team server with no Python, the same ingest request | [Go Uploader - 2026-11-20](Go%20Uploader%20-%202026-11-20.md) |
 | Closed network install: one bundle with wheels and images, registry and AI from the environment, GitLab template with your own image | [Closed Network Install - 2026-11-15](Closed%20Network%20Install%20-%202026-11-15.md) |
 | Closed-network monorepo: one GitLab include records every job, Behave/BehaveX in `init --scan`, no double-recorded artifacts, big BDD uploads packed | [Closed-Network Monorepo Rollout - 2026-11-20](Closed-Network%20Monorepo%20Rollout%20-%202026-11-20.md) |
+| Agent trust checks: "can you trust this green?" warnings for test edits, bent literals and new skip markers, `expect:` rules for them, a run receipt in `summary --json`, and a write-tests skill, from the agent-trust pilot | [Agent Trust Checks - 2026-12-04](Agent%20Trust%20Checks%20-%202026-12-04.md) |
 | Agent-ready failures: rule-based failure briefs, MCP drill-down (get_failure, logs), "did the right tests run" checks and `expect:` rules, triage skills, flaky categories, CTRF, `--repeat-new`, issue reopen and Jira | [Agent-Ready Failures and Evidence Checks - 2026-11-28](Agent-Ready%20Failures%20and%20Evidence%20Checks%20-%202026-11-28.md) |
 | Plug and play: attach to existing CI workflows, `qasight run -- <command>`, setup from GitHub, day-one history, no-Python install, per-package monorepo cycles, Cypress | [Plug and Play - 2026-11-12](Plug%20and%20Play%20-%202026-11-12.md) |
 | Scorecard on MegaLinter: MegaLinter runs the linters for any language, scores follow SonarQube (worst security finding) and Codacy (issue density per 1,000 lines), new findings per version | [Scorecard on MegaLinter - 2026-11-12](Scorecard%20on%20MegaLinter%20-%202026-11-12.md) |

@@ -252,6 +252,15 @@ def build_json_schema() -> dict[str, Any]:
                         "minimum": 0,
                         "description": "The run took at most this many seconds.",
                     },
+                    "no_new_skips": {
+                        "type": "boolean",
+                        "description": "No skip or xfail marker added to a test file in the branch.",
+                    },
+                    "no_test_edits_on_fix": {
+                        "type": "boolean",
+                        "description": "No test went from red to green with its test file edited "
+                        "in the branch.",
+                    },
                 },
             },
             "trigger": {

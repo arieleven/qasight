@@ -5,7 +5,10 @@ after a run in the terminal) under ``expectations``:
 
 * **Warnings**, always on and never changing the exit code: no test ran, every test
   was skipped, most were skipped, or a test file changed in this branch (against the
-  pull request's target, else ``origin/main``) and no test from it ran.
+  pull request's target, else ``origin/main``) and no test from it ran. Then "can you
+  trust this green?" (:mod:`qasight.services.green_trust`): a red-to-green test whose
+  test file the branch edited, a fix whose only source change swaps a literal, and
+  skip or xfail markers added in the branch.
 * **Rules**, off unless asked for, from a cycle's ``expect:`` (:mod:`qasight.config.expectations`)
   and the ``--expect-*`` flags of ``qasight run`` and ``qasight ingest``: tests that
   must have run, at least N tests, a pass rate, at most N failures, no new failures,
@@ -200,6 +203,8 @@ def check_run(run_id: str, rules: Expectations | None = None) -> ExpectationRepo
                 )
             )
 
+    _trust(run, rules, report)
+
     if rules.any:
         report.rules = {k: v for k, v in asdict(rules).items() if v not in (None, (), False)}
         report.rules["tests"] = list(rules.tests)
@@ -250,6 +255,26 @@ def check_run(run_id: str, rules: Expectations | None = None) -> ExpectationRepo
         report.rules = {k: v for k, v in report.rules.items() if v not in ([], None)}
     _last = report
     return report
+
+
+# Trust warnings a rule turns into failures (services/green_trust.py).
+_TRUST_RULES = {"new_skip_markers": "no_new_skips", "fixed_by_test_edit": "no_test_edits_on_fix"}
+
+
+def _trust(run: CompletedRunView, rules: Expectations, report: ExpectationReport) -> None:
+    """Can you trust this green? Test edits, bent literals and new skip markers in the branch."""
+    from qasight.services import green_trust
+
+    try:
+        found = green_trust.check(run)
+    except Exception:  # noqa: BLE001 — a diff we can't read must not hide the run
+        return
+    for code, message in found.items():
+        rule = _TRUST_RULES.get(code)
+        if rule and getattr(rules, rule):
+            report.failed.append(Check(code, message))
+        else:
+            report.warnings.append(Check(code, message))
 
 
 def render_lines(report: ExpectationReport) -> list[str]:

@@ -174,6 +174,12 @@ def ingest(
     expect_max_duration: float | None = typer.Option(
         None, "--expect-max-duration", min=0, help=expect_flags.MAX_DURATION_HELP
     ),
+    expect_no_new_skips: bool = typer.Option(
+        False, "--expect-no-new-skips", help=expect_flags.NO_NEW_SKIPS_HELP
+    ),
+    expect_no_test_edits: bool = typer.Option(
+        False, "--expect-no-test-edits", help=expect_flags.NO_TEST_EDITS_HELP
+    ),
 ) -> None:
     """Record test results from any runner (JUnit XML or a runner's own format) as a run of a cycle."""
     from qasight.cli.output_mode import wants_json
@@ -200,6 +206,8 @@ def ingest(
         max_failures=expect_max_failures,
         no_new_failures=expect_no_new_failures,
         max_duration=expect_max_duration,
+        no_new_skips=expect_no_new_skips,
+        no_test_edits=expect_no_test_edits,
     )
     from qasight.cli.runner import execute_ingest_command
     from qasight.cli.ui.console import default_console, make_console

@@ -512,12 +512,26 @@ def auto_publish(*, cycle: str, config_path: Path | None) -> None:
 
 def check_expectations(run_id: str, cycle_rules: Expectations) -> ExpectationReport | None:
     """ "Did the right tests run?" for the run just recorded; never fails the run itself."""
+    _record_receipt(run_id)
     try:
         from qasight.services import run_expectations
 
         return run_expectations.check_run(run_id, cycle_rules.merged(run_expectations.requested()))
     except Exception:  # noqa: BLE001 — a check that crashes must not hide the run
         return None
+
+
+def _record_receipt(run_id: str) -> None:
+    """Keep the fingerprint of the code this run measured (``summary --json``'s receipt)."""
+    try:
+        from qasight.history.read_model import get_run
+        from qasight.services.run_receipt import record
+
+        run = get_run(run_id=run_id)
+        if run is not None:
+            record(run)
+    except Exception:  # noqa: BLE001 — a receipt is a bonus, never a failure
+        return
 
 
 def emit_expectations(*, console: Console, report: ExpectationReport) -> None:
