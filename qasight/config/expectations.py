@@ -11,6 +11,10 @@ They match Allure 3's quality gate rules: ``min_tests`` is ``minTestsCount``,
 ``pass_rate`` is ``successRate``, ``max_failures`` is ``maxFailures``,
 ``max_duration_s`` is ``maxDuration`` and ``no_new_failures`` is ``newTests``-style
 "nothing newly broken".
+
+``no_new_skips`` and ``no_test_edits_on_fix`` come from the agent-trust pilot
+(:mod:`qasight.services.green_trust`): no skip or xfail marker added in the branch, and
+no red-to-green test whose test file the branch edited.
 """
 
 from __future__ import annotations
@@ -21,7 +25,16 @@ from typing import Any
 from qasight.config.errors import ConfigValidationError
 
 KEYS = frozenset(
-    {"tests", "min_tests", "pass_rate", "max_failures", "no_new_failures", "max_duration_s"}
+    {
+        "tests",
+        "min_tests",
+        "pass_rate",
+        "max_failures",
+        "no_new_failures",
+        "max_duration_s",
+        "no_new_skips",
+        "no_test_edits_on_fix",
+    }
 )
 
 
@@ -36,6 +49,10 @@ class Expectations:
     # No test may fail that passed (or did not exist) on the run's baseline.
     no_new_failures: bool = False
     max_duration_s: float | None = None
+    # No skip or xfail marker added in the branch (services/green_trust.py).
+    no_new_skips: bool = False
+    # No test that went from red to green had its test file edited in the branch.
+    no_test_edits_on_fix: bool = False
 
     @property
     def any(self) -> bool:
@@ -46,6 +63,8 @@ class Expectations:
             or self.max_failures is not None
             or self.no_new_failures
             or self.max_duration_s is not None
+            or self.no_new_skips
+            or self.no_test_edits_on_fix
         )
 
     def merged(self, other: Expectations) -> Expectations:
@@ -62,6 +81,8 @@ class Expectations:
             max_duration_s=other.max_duration_s
             if other.max_duration_s is not None
             else self.max_duration_s,
+            no_new_skips=self.no_new_skips or other.no_new_skips,
+            no_test_edits_on_fix=self.no_test_edits_on_fix or other.no_test_edits_on_fix,
         )
 
 
@@ -98,9 +119,12 @@ def parse_expectations(raw: Any, *, where: str) -> Expectations:
         isinstance(t, str) and t.strip() for t in tests_raw
     ):
         raise ConfigValidationError(f"{where}: 'expect.tests' must be a list of test names.")
-    no_new = raw.get("no_new_failures", False)
-    if not isinstance(no_new, bool):
-        raise ConfigValidationError(f"{where}: 'expect.no_new_failures' must be true or false.")
+    flags: dict[str, bool] = {}
+    for key in ("no_new_failures", "no_new_skips", "no_test_edits_on_fix"):
+        value = raw.get(key, False)
+        if not isinstance(value, bool):
+            raise ConfigValidationError(f"{where}: 'expect.{key}' must be true or false.")
+        flags[key] = value
     return Expectations(
         tests=tuple(t.strip() for t in tests_raw),
         min_tests=_whole(raw["min_tests"], key="min_tests", where=where)
@@ -112,7 +136,9 @@ def parse_expectations(raw: Any, *, where: str) -> Expectations:
         max_failures=_whole(raw["max_failures"], key="max_failures", where=where)
         if raw.get("max_failures") is not None
         else None,
-        no_new_failures=no_new,
+        no_new_failures=flags["no_new_failures"],
+        no_new_skips=flags["no_new_skips"],
+        no_test_edits_on_fix=flags["no_test_edits_on_fix"],
         max_duration_s=_number(raw["max_duration_s"], key="max_duration_s", where=where)
         if raw.get("max_duration_s") is not None
         else None,

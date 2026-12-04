@@ -17,6 +17,14 @@ PASS_RATE_HELP = "Percent of the tests that ran that must pass (0-100); else exi
 MAX_FAILURES_HELP = "At most this many failed tests; else exit 1."
 NO_NEW_HELP = "Exit 1 when a test fails that passed on the run's baseline (a PR's target branch)."
 MAX_DURATION_HELP = "The run must take at most this many seconds; else exit 1."
+NO_NEW_SKIPS_HELP = (
+    "Exit 1 when the branch adds a skip or xfail marker to a test file "
+    "(a found bug parked as known-broken stays green)."
+)
+NO_TEST_EDITS_HELP = (
+    "Exit 1 when a test went from red to green and the branch edited its test file "
+    "(check the test was wrong, not the code)."
+)
 
 
 def apply(
@@ -27,6 +35,8 @@ def apply(
     max_failures: int | None,
     no_new_failures: bool,
     max_duration: float | None,
+    no_new_skips: bool = False,
+    no_test_edits: bool = False,
 ) -> None:
     """Hand the command's ``--expect-*`` rules to the run hook."""
     from qasight.services import run_expectations
@@ -39,6 +49,8 @@ def apply(
             max_failures=max_failures,
             no_new_failures=no_new_failures,
             max_duration_s=max_duration,
+            no_new_skips=no_new_skips,
+            no_test_edits_on_fix=no_test_edits,
         )
     )
 

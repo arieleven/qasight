@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import typer
 
@@ -145,6 +146,21 @@ def _summary_from_archives(cycle: str | None, *, metrics_only: bool) -> bool:
     return True
 
 
+def _print_receipt(console: Any, run: Any) -> None:
+    """Say so when the run was measured on other code than the checkout's now."""
+    try:
+        from qasight.services.run_receipt import receipt
+
+        got = receipt(run)
+    except Exception:  # noqa: BLE001 — the summary stands without it
+        return
+    if got.get("measured_on_current_code") is False:
+        console.print(
+            f"[warn]This run measured other code than the checkout now: {got['reason']} "
+            "Run the tests again before calling them green.[/]"
+        )
+
+
 def summary_reports(
     run: str | None = typer.Argument(
         None,
@@ -237,6 +253,7 @@ def _summary(
         f"[muted]Comparing[/] [bold]{baseline.run_id[:8]}[/] (baseline) → "
         f"[bold]{current.run_id[:8]}[/] (current), cycle {current.cycle}"
     )
+    _print_receipt(console, current)
     if base is not None and cur is not None:
         _render_diff(console=console, baseline=base, current=cur, metrics_only=metrics_only)
         raise typer.Exit(code=0)

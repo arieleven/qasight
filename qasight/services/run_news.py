@@ -88,6 +88,28 @@ def _previous(run: CompletedRunView) -> CompletedRunView | None:
     return None
 
 
+def fixed_cases(
+    run: CompletedRunView, baseline: CompletedRunView | None
+) -> list[tuple[str, dict[str, Any]]]:
+    """Tests that failed on ``baseline`` and pass in ``run``, as ``(key, case)``."""
+    if baseline is None:
+        return []
+    from qasight.history.cases import cases_for_run
+
+    now = cases_for_run(run)
+    before = cases_for_run(baseline)
+    return [
+        (key, now[key])
+        for key, case in before.items()
+        if case.get("status") in _FAILED and (now.get(key) or {}).get("status") == "passed"
+    ]
+
+
+def previous_run(run: CompletedRunView) -> CompletedRunView | None:
+    """The run recorded just before ``run`` in its cycle, on the same branch."""
+    return _previous(run)
+
+
 def run_news(run_id: str) -> RunNews | None:
     """What's new in *run_id*; ``None`` when the run isn't in the history."""
     from qasight.history.cases import cases_for_run
@@ -119,15 +141,7 @@ def run_news(run_id: str) -> RunNews | None:
 
     baseline_id = failures.baseline_run_id if failures else None
     baseline = get_run(run_id=baseline_id) if baseline_id else _previous(run)
-    fixed: list[str] = []
-    if baseline is not None:
-        now = cases_for_run(run)
-        before = cases_for_run(baseline)
-        fixed = sorted(
-            str(case.get("name") or key)
-            for key, case in before.items()
-            if case.get("status") in _FAILED and (now.get(key) or {}).get("status") == "passed"
-        )
+    fixed = sorted(str(case.get("name") or key) for key, case in fixed_cases(run, baseline))
 
     flaky: list[str] = []
     slower: list[NewsSlower] = []

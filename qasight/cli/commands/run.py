@@ -153,6 +153,12 @@ def run(
     expect_max_duration: float | None = typer.Option(
         None, "--expect-max-duration", min=0, help=expect_flags.MAX_DURATION_HELP
     ),
+    expect_no_new_skips: bool = typer.Option(
+        False, "--expect-no-new-skips", help=expect_flags.NO_NEW_SKIPS_HELP
+    ),
+    expect_no_test_edits: bool = typer.Option(
+        False, "--expect-no-test-edits", help=expect_flags.NO_TEST_EDITS_HELP
+    ),
     repeat_new: int = typer.Option(
         0,
         "--repeat-new",
@@ -191,6 +197,8 @@ def run(
         max_failures=expect_max_failures,
         no_new_failures=expect_no_new_failures,
         max_duration=expect_max_duration,
+        no_new_skips=expect_no_new_skips,
+        no_test_edits=expect_no_test_edits,
     )
     if command:
         if test or rerun_failed or workers or repeat_new:

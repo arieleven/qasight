@@ -2,7 +2,7 @@
 type: reference
 status: current
 created: 2026-06-25
-updated: 2026-11-29
+updated: 2026-12-04
 ---
 
 # Command Reference
@@ -75,6 +75,8 @@ qasight run --cycle sample-pytests --workers 8 --force
 | `--expect-max-failures N` | | At most N tests failed or broke |
 | `--expect-no-new-failures` | | No test fails that passed on the run's baseline (a PR's target branch, else the run before) |
 | `--expect-max-duration S` | | The run took at most S seconds |
+| `--expect-no-new-skips` | | The branch adds no skip or xfail marker to a test file. See [Can you trust this green?](#can-you-trust-this-green) |
+| `--expect-no-test-edits` | | No test went from red to green with its test file edited on the branch |
 
 > [!warning] Roadmap flags — not implemented yet
 > `--tag`, `--fail-fast`, `--dry-run` and `--reporter` were previously listed here but are **not present in `qasight/cli/commands/run.py`**. The API layer already accepts `fail_fast` and `reporter_override` on `POST /api/v1/cycles/{cycle}/executions` (surfaced in the React Run panel); the CLI flags remain roadmap items. (Doc corrected 2026-07-04 during the Phase 5 UI redesign.)
@@ -138,6 +140,8 @@ A green exit code proves little when no test ran or the wrong ones did. After ev
 - **Warnings**, always on, never changing the exit code: no tests ran, all were skipped, more than half were skipped, or a test file changed on this branch (against the PR's target, else `origin/main`; `QASIGHT_EXPECT_CHANGED=0` turns this one off) and no test from it ran.
 - **Rules**, off unless asked for: the `--expect-*` flags above, added to the cycle's [`expect:`](#expect-in-qasightyaml) section. A broken rule turns exit `0` into `1`. They mirror Allure 3's quality gate (`minTestsCount`, `successRate`, `maxFailures`, `maxDuration`).
 
+Then **[Can you trust this green?](#can-you-trust-this-green)** adds three more warnings from the branch's diff.
+
 The terminal prints `Warning` and `Expectation` lines after what's new; `--ci` puts `expectations` (`ok`, `warnings`, `failed`, `rules`, each check a `code` and `message`) on `plan_finished`. With `ingest --server` the checks don't run. Design: [Agent-Ready Failures and Evidence Checks - 2026-11-28](../Specs%20&%20ADRs/Agent-Ready%20Failures%20and%20Evidence%20Checks%20-%202026-11-28.md).
 
 #### `expect:` in qasight.yaml
@@ -153,9 +157,23 @@ cycles:
       max_failures: 0
       no_new_failures: true
       max_duration_s: 600
+      no_new_skips: true          # no skip/xfail marker added on the branch
+      no_test_edits_on_fix: true  # no red-to-green test whose test file was edited
 ```
 
 Every key is optional; an unknown key or a wrong type is a config error (exit `2`).
+
+#### Can you trust this green?
+
+Coding agents rarely lie about red tests; the risky greens are quieter. After every recorded run, QASight reads `git diff` against the branch's merge base (the same base as the changed-test warning, uncommitted edits and new test files included) and warns:
+
+| Code | When | Rule that fails it |
+|------|------|--------------------|
+| `fixed_by_test_edit` | A test that failed on the baseline or the run before now passes, and the branch edited (not only added to) its test file | `no_test_edits_on_fix` / `--expect-no-test-edits` |
+| `fixed_by_literal_change` | A red-to-green test whose file wasn't edited, and the branch's only source change swaps a number or string (at most 6 changed lines; prose files ignored): correct code bent to a wrong test | none, a warning only |
+| `new_skip_markers` | The branch adds a skip or xfail marker to a test file or `conftest.py` (pytest, unittest, Jest, Vitest, Mocha, Go, JUnit, xUnit, NUnit, RSpec), listed as `path:line` | `no_new_skips` / `--expect-no-new-skips` |
+
+Off with `QASIGHT_EXPECT_CHANGED=0`, and silent outside a git checkout. Design: [Agent Trust Checks - 2026-12-04](../Specs%20&%20ADRs/Agent%20Trust%20Checks%20-%202026-12-04.md).
 
 ### Exit codes
 
@@ -201,7 +219,7 @@ qasight ingest --from-gitlab --gitlab-url https://gitlab.example.local --project
 | `--runs N` | `20` | With `--from-github` or `--from-gitlab`: how many recent completed runs or finished pipelines to read |
 | `--workflow` | all | With `--from-github`: only this workflow (name or file name) |
 | `--branch` | all | With `--from-github` or `--from-gitlab`: only runs or pipelines on this branch |
-| `--expect-*` | off | The same rules as [`qasight run`](#did-the-right-tests-run): `--expect-test`, `--expect-min-tests`, `--expect-pass-rate`, `--expect-max-failures`, `--expect-no-new-failures`, `--expect-max-duration`. Not checked with `--server` |
+| `--expect-*` | off | The same rules as [`qasight run`](#did-the-right-tests-run): `--expect-test`, `--expect-min-tests`, `--expect-pass-rate`, `--expect-max-failures`, `--expect-no-new-failures`, `--expect-max-duration`, `--expect-no-new-skips`, `--expect-no-test-edits`. Not checked with `--server` |
 
 **History from day one.** Flaky detection, "got slower" and the trends need runs to compare. `qasight ingest --from-github` lists the repository's recent completed workflow runs with the [GitHub CLI](https://cli.github.com) (`gh auth login` first; it handles tokens and GitHub Enterprise), downloads each run's artifacts, finds the result files in them by content and records each run as one run of the cycle, with its commit, branch and CI run id, dated when it ran. A run without artifacts or result files is skipped and counted; a run already recorded (same CI run id) is skipped, so running it again adds only what is new. Exit `2` when `gh` is missing or can't list the runs, otherwise `0`. Code: `qasight/services/github_backfill.py`.
 
@@ -378,6 +396,8 @@ qasight diff <BASELINE_ID> <CURRENT_ID> # old form, still works
 
 Exit `2` for an unknown run or baseline.
 
+**Run receipt.** When a run is recorded in a git checkout, QASight keeps a fingerprint of its code (commit, uncommitted changes, new files) in `<data root>/receipts/`. `--json` (and MCP `compare_runs`) carries `receipt`: `run_commit`, `current_commit`, `measured_on_current_code` (`true`, `false`, or `null` with a `reason` when no fingerprint was kept or there's no checkout here) and `reason`. The terminal prints a warning when it is `false`. So an agent's "tests pass" can be checked with one call. `QASIGHT_RECEIPTS=0` stops keeping fingerprints.
+
 Rich terminal diff of metrics and (for full diff) extracted Allure deltas. Reads the run history database (SQLite by default; `qasight[db]` for Postgres).
 
 Prefer **`qasight report compare`** for Rich diff plus Allure visual comparison pipeline.
@@ -513,7 +533,7 @@ Add it to the agent's MCP config. Claude Code: `claude mcp add qasight -- qasigh
 }
 ```
 
-Or let `qasight mcp install` write it: in the project folder, `qasight mcp install` adds the block to `.mcp.json` (Claude Code), `--client cursor` to `.cursor/mcp.json`, `--client vscode` to `.vscode/mcp.json` (under `servers`, `"type": "stdio"`) and `--client claude-desktop` to Claude Desktop's own `claude_desktop_config.json`. Project files name `qasight` and the config relative to the project, so they can be committed; Claude Desktop's gets absolute paths. Other servers in the file are kept, an older `qasight` entry is replaced, `--allow-writes` passes through, and a file that isn't a JSON object is left alone (exit `2`). For Claude Code it also adds two skills, `.claude/skills/qasight-why-ci-red/SKILL.md` (label each failure new regression, flaky, known cause or infrastructure, with the rerun command) and `.claude/skills/qasight-triage-flaky/SKILL.md` (history, category, errors; fix, quarantine or escalate). Both tell the agent to fix the root cause and never raise a timeout, add a retry or loosen an assertion. An existing skill file is kept; `--no-skills` skips them.
+Or let `qasight mcp install` write it: in the project folder, `qasight mcp install` adds the block to `.mcp.json` (Claude Code), `--client cursor` to `.cursor/mcp.json`, `--client vscode` to `.vscode/mcp.json` (under `servers`, `"type": "stdio"`) and `--client claude-desktop` to Claude Desktop's own `claude_desktop_config.json`. Project files name `qasight` and the config relative to the project, so they can be committed; Claude Desktop's gets absolute paths. Other servers in the file are kept, an older `qasight` entry is replaced, `--allow-writes` passes through, and a file that isn't a JSON object is left alone (exit `2`). For Claude Code it also adds three skills, `.claude/skills/qasight-why-ci-red/SKILL.md` (label each failure new regression, flaky, known cause or infrastructure, with the rerun command), `.claude/skills/qasight-triage-flaky/SKILL.md` (history, category, errors; fix, quarantine or escalate) and `.claude/skills/qasight-write-tests/SKILL.md` (test the intent from docstrings and docs, leave a mismatch red and report it, never park a found bug behind xfail or skip). They tell the agent to fix the root cause and never raise a timeout, add a retry or loosen an assertion, not to edit a test or bend source to a test's literal to get green, and to quote a QASight run id for any "tests pass". An existing skill file is kept; `--no-skills` skips them.
 
 Use the full path to `qasight` (e.g. `.venv/bin/testo`) when it isn't on the agent's `PATH`, and set `DATABASE_URL` under `"env"` for a Postgres history.
 

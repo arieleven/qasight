@@ -8,6 +8,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- "Can you trust this green?": after every recorded run, warnings when a red-to-green test had its test file edited on the branch (`fixed_by_test_edit`), when the branch's only source change swaps a literal (`fixed_by_literal_change`), and when the branch adds skip or xfail markers (`new_skip_markers`). `expect: {no_new_skips, no_test_edits_on_fix}` and `--expect-no-new-skips` / `--expect-no-test-edits` fail the run on them.
+- Run receipt: `qasight summary --json` and MCP `compare_runs` say whether the run measured the code in the checkout now (`receipt.measured_on_current_code`).
+- `qasight mcp install` adds a `qasight-write-tests` skill; `qasight-why-ci-red` now tells agents not to edit tests or bend source to a test's literal, and to quote a run id for any "tests pass".
+
 ## [1.8.0] - 2026-11-29
 
 ### Upgrading

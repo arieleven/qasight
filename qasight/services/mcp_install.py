@@ -7,11 +7,12 @@ git, so they name ``qasight`` and the config relative to the project; Claude
 Desktop's file is per machine and gets absolute paths. Other servers in the
 file are kept; an older ``qasight`` entry is replaced.
 
-For Claude Code it also adds two skills to the project (``.claude/skills/``): "why is
-CI red" and "triage this flaky test". The MCP tools return data; the skills tell the
-agent how to reason over it (label each failure new, flaky, known or infrastructure;
-fix the root cause, never loosen a timeout or an assertion). A skill file someone
-changed is left as it is.
+For Claude Code it also adds three skills to the project (``.claude/skills/``): "why is
+CI red", "triage this flaky test" and "write tests". The MCP tools return data; the
+skills tell the agent how to reason over it (label each failure new, flaky, known or
+infrastructure; fix the root cause, never loosen a timeout or an assertion, never bend
+code to a test's literal; test the intent and leave a mismatch red, never behind
+xfail). A skill file someone changed is left as it is.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_NAME = "qasight"
-SKILLS: tuple[str, ...] = ("qasight-why-ci-red", "qasight-triage-flaky")
+SKILLS: tuple[str, ...] = ("qasight-why-ci-red", "qasight-triage-flaky", "qasight-write-tests")
 CLIENTS: tuple[str, ...] = ("claude-code", "cursor", "vscode", "claude-desktop")
 
 

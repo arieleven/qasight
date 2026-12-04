@@ -2,7 +2,7 @@
 type: log
 status: current
 created: 2026-10-07
-updated: 2026-11-29
+updated: 2026-12-04
 ---
 
 # Vault log
@@ -312,3 +312,7 @@ New note [Stress Test - 2026-11-20](Specs%20&%20ADRs/Stress%20Test%20-%202026-11
 ## 2026-11-28: added Agent-Ready Failures and Evidence Checks
 
 New note [Agent-Ready Failures and Evidence Checks - 2026-11-28](Specs%20&%20ADRs/Agent-Ready%20Failures%20and%20Evidence%20Checks%20-%202026-11-28.md): failure briefs, MCP drill-down, evidence checks and `expect:`, triage skills, flaky categories, CTRF, `--repeat-new`, issue reopen and Jira. Linked from the Specs README and the docs site menu.
+
+## 2026-12-04: added Agent Trust Checks
+
+New note [Agent Trust Checks - 2026-12-04](Specs%20&%20ADRs/Agent%20Trust%20Checks%20-%202026-12-04.md): the agent-trust pilot built into run warnings, `expect:` rules, a run receipt and a write-tests skill. Linked from the Specs README and the docs site menu.
