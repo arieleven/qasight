@@ -216,21 +216,40 @@ function CurveChart({
           />
         ) : null
       )}
+      {/* One model: its fitted curve. Several: each model's measured line, full strength in
+          its own colour (named by the chips above), the active one thicker. */}
       {order.map((s) => {
-        const path = curves[series.indexOf(s)];
         const isMain = s.model === main.model;
-        return path ? (
-          <path
-            key={`fit-${s.model}`}
-            d={path}
-            fill="none"
-            pointerEvents="none"
-            className={STROKES[s.color]}
-            strokeOpacity={isMain ? 1 : 0.45}
-            strokeWidth={isMain ? 2.5 : 1.75}
-            strokeLinecap="round"
-          />
-        ) : null;
+        const pts = [
+          ...(s.baseline !== null ? [{ tokens: 0, quality: s.baseline }] : []),
+          ...measuredOf(s)
+            .filter((l) => l.standard)
+            .map((l) => ({ tokens: l.tokens, quality: l.quality as number }))
+        ];
+        const path = multi ? null : curves[series.indexOf(s)];
+        return (
+          <g key={`line-${s.model}`} pointerEvents="none">
+            {path ? (
+              <path
+                d={path}
+                fill="none"
+                className={STROKES[s.color]}
+                strokeWidth={2.5}
+                strokeLinecap="round"
+              />
+            ) : null}
+            {multi && pts.length > 1 ? (
+              <polyline
+                points={pts.map((p) => `${x(p.tokens).toFixed(1)},${y(p.quality).toFixed(1)}`).join(" ")}
+                fill="none"
+                className={STROKES[s.color]}
+                strokeWidth={isMain ? 3 : 2}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+            ) : null}
+          </g>
+        );
       })}
 
       {main.baseline !== null ? (
@@ -277,13 +296,12 @@ function CurveChart({
                 }
               }}
             >
-              <circle cx={cx} cy={cy} r={isMain ? 16 : 11} className="fill-transparent stroke-transparent" strokeWidth={2} />
+              <circle cx={cx} cy={cy} r={14} className="fill-transparent stroke-transparent" strokeWidth={2} />
               <circle
                 cx={cx}
                 cy={cy}
-                r={activePoint ? 9 : isMain ? 7 : 5}
-                className={`${activePoint ? "fill-brand-300" : FILLS[s.color]} stroke-ink-950`}
-                fillOpacity={isMain ? 1 : 0.6}
+                r={activePoint ? 9 : isMain ? 7 : 6}
+                className={`${activePoint && !multi ? "fill-brand-300" : FILLS[s.color]} stroke-ink-950`}
                 strokeWidth={2}
               />
               {activePoint ? <circle cx={cx} cy={cy} r={14} fill="none" className="stroke-brand-300/60" strokeWidth={2} /> : null}
