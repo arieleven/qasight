@@ -425,8 +425,8 @@ def test_api_curve_and_level(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
 
     from qasight.repository.db_config import reset_engine_cache
     from qasight.services.ai.integration_settings import InMemoryAiSettingsStore
-    from qasight_api.routes import test_writing as test_writing_routes
     from qasight_api.main import create_app
+    from qasight_api.routes import test_writing as test_writing_routes
 
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'history.db'}")
     monkeypatch.setenv("TESTO_API_TOKEN", "tok")
