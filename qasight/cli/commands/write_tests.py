@@ -236,6 +236,88 @@ def _assessment_text(data: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _run_engine(
+    engine: str,
+    target: str,
+    *,
+    model: str,
+    python: str | None,
+    assess: bool,
+    record: bool,
+) -> dict[str, Any]:
+    """Write tests with another engine, score them like ours, keep the record."""
+    import uuid
+    from datetime import UTC, datetime
+
+    from qasight.project_root import find_project_root
+    from qasight.services.test_writing import engines, store
+    from qasight.services.test_writing.kept import fingerprints
+    from qasight.services.test_writing.runner import Runner
+    from qasight.services.test_writing.score_version import stamp
+
+    root = find_project_root(Path.cwd())
+    interpreter = python or sys.executable
+    if engine == "claude-code":
+        ran = engines.claude_code(root, target, python=interpreter, model=model)
+    elif engine == "coverup":
+        ran = engines.coverup(root, target, model=model)
+    else:
+        ran = engines.pynguin(root, target)
+    files = [str(p.relative_to(root)) for p in ran.tests]
+    data: dict[str, Any] = {
+        "id": f"tw_{uuid.uuid4().hex[:12]}",
+        "created_at": datetime.now(tz=UTC).isoformat(timespec="seconds"),
+        "engine": engine,
+        "target": target,
+        "out": files[0] if files else None,
+        "tests_files": files,
+        "level": engine,
+        "model": f"{engine}:{ran.model}",
+        "tokens": {"total": ran.tokens},
+        "cost_usd": ran.cost_usd,
+        "duration_s": ran.seconds,
+        "points": [],
+        "error": ran.error,
+        "notes": [f"{k}: {v}" for k, v in ran.info.items() if v is not None],
+        "written": {},
+        "source": "cli",
+        **stamp(),
+    }
+    if ran.tests:
+        written: dict[str, str] = {}
+        for path in ran.tests:
+            written.update(fingerprints(path.read_text(encoding="utf-8")))
+        data["written"] = written
+        if assess:
+            from qasight.services.test_writing.bench.evaluate import assess_tests
+
+            with Runner(root, python=interpreter) as runner:
+                found = assess_tests(root, root / target, ran.tests[0], runner)
+            data["assessment"] = found
+            data["overall"] = found.get("overall")
+    if record and ran.tests:
+        try:
+            store.save(data)
+        except Exception as exc:  # noqa: BLE001 - the tests are written either way
+            data["notes"].append(f"not recorded: {exc}")
+    data["next"] = f"qasight run -- pytest {' '.join(files)}" if files else None
+    return data
+
+
+def _engine_text(data: dict[str, Any]) -> str:
+    if data.get("error"):
+        return f"{data['engine']}: {data['error']}"
+    lines = [
+        f"{data['engine']} wrote {', '.join(data['tests_files'])} ({len(data['written'])} tests)"
+    ]
+    cost = f", ${data['cost_usd']:.2f} at API prices" if data.get("cost_usd") else ""
+    lines.append(f"  {data['tokens']['total']:,} tokens{cost}, {data['duration_s']} s")
+    if data.get("overall") is not None:
+        lines.append(f"  overall {data['overall']} (QASight's score, a guide)")
+    lines.append("Compare engines on real bugs: qasight test-bench run bugsinpy --solver ENGINE")
+    return "\n".join(lines)
+
+
 def _result_text(result: dict[str, Any]) -> str:
     lines: list[str] = []
     score = result["score"]
@@ -390,6 +472,19 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         "--no-assess",
         help="Skip the whole-suite assessment (refactors, unseen bugs, FIRST, test code).",
     ),
+    drafts: int = typer.Option(
+        1,
+        "--drafts",
+        min=1,
+        max=8,
+        help="Drafts the write step asks for and merges without a model (Testuary's first phase).",
+    ),
+    engine: str = typer.Option(
+        None,
+        "--engine",
+        help="claude-code (default), qasight, coverup or pynguin; "
+        "QASIGHT_WRITE_TESTS_ENGINE sets the default. --quality or --steps picks qasight.",
+    ),
     no_judge: bool = typer.Option(
         False,
         "--no-judge",
@@ -434,6 +529,7 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         typer.echo(json.dumps(data, indent=2) if as_json else _assessment_text(data))
         return
 
+    pipeline_asked = quality is not None or steps is not None or drafts > 1 or rounds != 4
     if quality is None and steps is None:
         quality, _where = store.default_level()
     try:
@@ -464,6 +560,26 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         )
 
     from qasight.project_root import find_project_root
+    from qasight.services.test_writing import engines as engines_mod
+
+    try:
+        chosen_engine = engines_mod.resolve(engine, pipeline_asked=pipeline_asked)
+    except engines_mod.EngineError as exc:
+        raise _fail(str(exc), EngineExitCode.INVALID_INPUT, as_json) from None
+    if chosen_engine != "qasight":
+        data = _run_engine(
+            chosen_engine,
+            target,
+            model=(split_mix(model)[0] or "") if model else "",
+            python=python,
+            assess=not no_assess,
+            record=not no_record,
+        )
+        typer.echo(json.dumps(data, indent=2) if as_json else _engine_text(data))
+        if data.get("error"):
+            raise typer.Exit(int(EngineExitCode.INFRA_FAILURE))
+        return
+
     from qasight.services.ai.provider_base import AiProviderError
     from qasight.services.test_writing.context import TargetError
     from qasight.services.test_writing.pipeline import Options, Pipeline, PipelineError
@@ -494,6 +610,7 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         stop_early=not no_stop_early,
         assess=not no_assess,
         fixed=fixed,
+        drafts=drafts,
     )
 
     def progress(message: str) -> None:

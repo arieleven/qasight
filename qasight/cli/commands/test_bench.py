@@ -190,7 +190,9 @@ def split(
 def run(  # noqa: PLR0913 - one option per knob
     suite_name: str = typer.Argument(..., metavar="SUITE"),
     split_name: str = typer.Option("tune", "--split", help="tune (default) or holdout."),
-    solver: str = typer.Option("qasight", "--solver", help="qasight, pynguin or gold."),
+    solver: str = typer.Option(
+        "qasight", "--solver", help="qasight, claude-code, coverup, pynguin or gold."
+    ),
     quality: str = typer.Option("review", "--quality", help="Pipeline level (qasight solver)."),
     model: str = typer.Option(None, "--model", help="haiku, sonnet, opus or writer+hunter."),
     provider: str = typer.Option(None, "--provider", help="AI provider (default: as set up)."),
@@ -206,6 +208,10 @@ def run(  # noqa: PLR0913 - one option per knob
     no_mutation: bool = typer.Option(False, "--no-mutation", help="Skip mutmut (faster)."),
     no_assess: bool = typer.Option(False, "--no-assess", help="Skip our own overall score."),
     pynguin: str = typer.Option("pynguin", "--pynguin", help="Pynguin executable."),
+    coverup: str = typer.Option("coverup", "--coverup", help="CoverUp executable."),
+    drafts: int = typer.Option(
+        1, "--drafts", min=1, max=8, help="qasight: drafts merged at write."
+    ),
     out: Path = typer.Option(Path("bench-results"), "--out", help="Results folder."),
     json_out: bool = typer.Option(False, "--json", help="Machine-readable output."),
 ) -> None:
@@ -267,6 +273,7 @@ def run(  # noqa: PLR0913 - one option per knob
         label = model or "default"
     else:
         level, steps = quality, ()
+        label = model or ""
 
     stamp_now = datetime.now(tz=UTC).strftime("%Y%m%dT%H%M%S")
     run_dir = out / f"{suite.name}-{split_name}-{solver}-{stamp_now}"
@@ -278,6 +285,9 @@ def run(  # noqa: PLR0913 - one option per knob
         providers=providers,
         model_label=label,
         pynguin=pynguin,
+        coverup=coverup,
+        drafts=drafts,
+        agent_model=label if solver in ("claude-code", "coverup") else "",
         mutation=not no_mutation,
         assess=not no_assess,
         keep_tests=run_dir / "tests",
@@ -299,7 +309,7 @@ def run(  # noqa: PLR0913 - one option per knob
             {
                 "suite": suite.name,
                 "score_version": version,
-                "solver": label,
+                "solver": f"{solver}:{label}" if label else solver,
                 "level": level,
                 "tasks": len(tasks),
                 "dir": str(run_dir),

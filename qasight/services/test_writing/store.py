@@ -423,6 +423,8 @@ def curve(
     a reader can compare them and pick a model and level pair.
     """
     runs = records if records is not None else load(target=target, engine=engine)
+    # Other engines (Claude Code, CoverUp, Pynguin) have no levels; test-bench compares them.
+    runs = [r for r in runs if str(r.get("engine") or "qasight") == "qasight"]
     by_model: dict[str, list[dict[str, Any]]] = {}
     for record in runs:
         by_model.setdefault(model_of(record), []).append(record)

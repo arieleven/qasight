@@ -884,3 +884,112 @@ def test_cli_assess_scores_without_a_model(project: Path, monkeypatch: pytest.Mo
     data = json.loads(result.output[result.output.index("{") :])
     assert data["target"] == "shop/cart.py" and data["overall"] is not None
     assert set(data["components"]) >= {"strength", "unseen", "refactor", "first", "code", "lean"}
+
+
+# --- engines: existing tools plugged in -----------------------------------------
+
+
+def test_engine_resolve_order() -> None:
+    from qasight.services.test_writing import engines
+
+    assert engines.resolve(None, {}) == "claude-code"
+    assert engines.resolve(None, {}, pipeline_asked=True) == "qasight"
+    assert engines.resolve(None, {engines.ENGINE_ENV: "Pynguin"}) == "pynguin"
+    assert engines.resolve("coverup", {engines.ENGINE_ENV: "pynguin"}) == "coverup"
+    with pytest.raises(engines.EngineError):
+        engines.resolve("nope", {})
+
+
+def test_coverup_never_runs_without_its_own_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qasight.services.test_writing import engines
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    ran = engines.coverup(tmp_path, "x.py")
+    assert ran.error and "API" in ran.error and not ran.tests
+
+
+def test_merge_suites_keeps_every_test_once() -> None:
+    from qasight.services.test_writing.merge import merge_suites
+
+    one = (
+        "from __future__ import annotations\nimport pytest\nfrom shop.cart import line_total\n\n"
+        "def helper():\n    return 1\n\ndef test_a():\n    assert line_total(1.0, 1) == 1.0\n"
+    )
+    two = (
+        "import pytest\nfrom shop.cart import line_total\n\ndef helper():\n    return 2\n\n"
+        "def test_a():\n    assert line_total(2.0, 1) == 2.0\n\ndef test_b():\n    assert True\n"
+    )
+    merged = merge_suites([one, "def broken(:\n", two])
+    assert merged is not None
+    assert merged.startswith("from __future__ import annotations\n")
+    assert merged.count("import pytest") == 1
+    assert "return 1" in merged and "return 2" not in merged
+    assert "def test_a()" in merged and "def test_a_d3()" in merged and "def test_b()" in merged
+    compile(merged, "merged.py", "exec")
+    assert merge_suites(["def broken(:\n"]) is None
+    assert merge_suites(["x = 1\n"]) is None
+
+
+def test_cli_engine_writes_scores_and_records(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qasight.cli.app import app
+    from qasight.services.test_writing import engines, store
+
+    def fake_claude_code(root, target, *, python, model, **_):
+        out = root / "tests" / "test_cart_claude_code.py"
+        out.write_text(FIXED)
+        return engines.EngineRun(
+            "claude-code", tests=[out], tokens=1234, cost_usd=0.02, model=model
+        )
+
+    saved: list[dict] = []
+    monkeypatch.setattr(engines, "claude_code", fake_claude_code)
+    monkeypatch.setattr(store, "save", lambda record, **_: saved.append(record) or record["id"])
+    monkeypatch.delenv(engines.ENGINE_ENV, raising=False)
+    monkeypatch.chdir(project)
+    result = CliRunner().invoke(app, ["write-tests", "shop/cart.py", "--model", "haiku", "--json"])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout[result.stdout.index("{") :])
+    assert data["engine"] == "claude-code" and data["model"] == "claude-code:haiku"
+    assert data["tests_files"] == ["tests/test_cart_claude_code.py"]
+    assert data["written"] and data["overall"] is not None and data["score_version"]
+    assert saved and saved[0]["id"] == data["id"]
+
+
+def test_cli_engine_error_exits_infra(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from qasight.cli.app import app
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.chdir(project)
+    result = CliRunner().invoke(app, ["write-tests", "shop/cart.py", "--engine", "coverup"])
+    assert result.exit_code == 3, result.output
+    assert "API_KEY" in result.output
+
+
+def test_curve_leaves_other_engines_out() -> None:
+    from qasight.services.test_writing import store
+
+    ours = {"id": "a", "level": "write", "model": "haiku", "tokens": {"total": 10}, "quality": 90.0}
+    theirs = {**ours, "id": "b", "engine": "claude-code", "level": "claude-code"}
+    data = store.curve(records=[ours, theirs])
+    assert [m["model"] for m in data["models"]] == ["haiku"]
+
+
+def test_drafts_are_asked_for_and_merged(project: Path) -> None:
+    model = FakeModel()
+    name, steps = levels.resolve_steps("write", None)
+    with Runner(project) as runner:
+        result = Pipeline(
+            Options(target="shop/cart.py", root=project, level=name, steps=steps, drafts=3),
+            writer=model,
+            runner=runner,
+        ).run()
+    writes = [p for p in model.prompts if p.startswith("Write a pytest")]
+    assert len(writes) == 3 and "Draft 3: take a different angle" in writes[2]
+    write_step = next(s for s in result.to_dict()["steps_run"] if s["id"] == "write")
+    assert "merged 3 draft(s)" in write_step["note"]

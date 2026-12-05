@@ -55,6 +55,7 @@ from .context import (
 )
 from .kept import fingerprints
 from .levels import LEVEL_ENDS
+from .merge import merge_suites
 from .mutation import (
     DEFAULT_MAX_MUTANTS,
     Mutant,
@@ -181,6 +182,8 @@ class Options:
     assess: bool = True
     # The code's fixed version, when the target carries a known real bug (lock-in, doubts).
     fixed: str | None = None
+    # Drafts the write step asks for and merges without a model (Testuary's first phase).
+    drafts: int = 1
 
 
 @dataclass
@@ -574,9 +577,21 @@ class Pipeline:
 
     def step_write(self) -> None:
         use_examples = "examples" in self.options.steps
-        self._ask_file(
-            prompts.write(self.ctx, self.out_rel, self.spec_list, use_examples=use_examples)
-        )
+        prompt = prompts.write(self.ctx, self.out_rel, self.spec_list, use_examples=use_examples)
+        if self.options.drafts <= 1:
+            self._ask_file(prompt)
+        else:
+            # Testuary's first phase: several drafts, merged without a model.
+            drafts = []
+            for number in range(1, self.options.drafts + 1):
+                extra = "" if number == 1 else f"\n\n(Draft {number}: take a different angle.)"
+                code = extract_code(self._ask(prompt + extra))
+                if code and checks.count_tests(code):
+                    drafts.append(code)
+            merged = merge_suites(drafts)
+            if merged:
+                self._save(merged)
+                self._note(f"merged {len(drafts)} draft(s), {checks.count_tests(merged)} tests")
         if self.tests is None:
             raise PipelineError("the model did not answer with a test file")
 

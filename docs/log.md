@@ -332,3 +332,7 @@ New note [Overall Test Score - 2026-12-05](Specs%20&%20ADRs/Overall%20Test%20Sco
 ## 2026-12-05: outside benchmarks for test writing
 
 New note [Outside Benchmarks for Test Writing - 2026-12-05](Specs%20&%20ADRs/Outside%20Benchmarks%20for%20Test%20Writing%20-%202026-12-05.md), linked from the Specs README, the Agent Context Guide and the docs site menu.
+
+## 2026-12-05: test-writing engines
+
+New note [Test-Writing Engines - 2026-12-05](Specs%20&%20ADRs/Test-Writing%20Engines%20-%202026-12-05.md), linked from the Specs README, the Agent Context Guide and the docs site menu.

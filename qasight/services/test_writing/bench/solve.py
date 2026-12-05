@@ -4,6 +4,15 @@ Solvers:
 
 ``qasight``
     Our pipeline at a chosen level and model (or ``writer+hunter`` mix).
+``claude-code``
+    Plain Claude Code as an agent, on the plan login: told to write tests for
+    the file and run them, nothing else. It scores 87.8% (Opus 5.5) on
+    SWT-bench Verified, so it is the bar our pipeline has to beat.
+``coverup``
+    CoverUp (plasma-umass/coverup, Apache 2.0), the open coverage-guided LLM
+    test generator. It calls the Anthropic or OpenAI API itself, so it runs
+    only with ``ANTHROPIC_API_KEY`` (or ``OPENAI_API_KEY``) set, never through
+    the plan login, and needs Python 3.10+ like the project.
 ``pynguin``
     Pynguin (se2p/pynguin), the standard search-based test generator for
     Python: the no-model baseline every LLM result should beat. It needs
@@ -19,20 +28,19 @@ task's score, so one broken environment can't hide the rest of a run.
 
 from __future__ import annotations
 
-import os
 import shutil
-import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .. import engines
 from ..runner import Runner
 from . import evaluate
 from .tasks import BenchTask, Suite, Workspace
 
-SOLVERS = ("qasight", "pynguin", "gold")
+SOLVERS = (*engines.ENGINES_BY_ID, "gold")
 
 
 @dataclass
@@ -45,6 +53,10 @@ class SolveOptions:
     model_label: str = ""
     pynguin: str = "pynguin"
     pynguin_seconds: int = 60
+    agent_model: str = ""  # claude-code / coverup model ("" = the tool's default)
+    agent_max_turns: int = 40
+    coverup: str = "coverup"
+    drafts: int = 1
     standard: bool = True
     mutation: bool = True
     assess: bool = True
@@ -70,6 +82,7 @@ def write_qasight(
         level=opts.level,
         steps=opts.steps,
         force=True,
+        drafts=opts.drafts,
         # The bench scores with the standard tools; skip our score inside the run.
         assess=False,
     )
@@ -86,51 +99,33 @@ def write_qasight(
     return (out if out and out.is_file() else None), data
 
 
-def write_pynguin(
-    task: BenchTask, ws: Workspace, opts: SolveOptions
-) -> tuple[Path | None, dict[str, Any]]:
-    exe = shutil.which(opts.pynguin) or opts.pynguin
-    out_dir = ws.root.parent / "pynguin-out"
-    env = dict(os.environ, PYNGUIN_DANGER_AWARE="1", PYTHONPATH=str(ws.root))
-    started = time.monotonic()
-    try:
-        done = subprocess.run(  # nosec: B603 - fixed argv, shell=False
-            [
-                exe,
-                "--project-path",
-                str(ws.root),
-                "--module-name",
-                _module_name(task),
-                "--output-path",
-                str(out_dir),
-                "--maximum-search-time",
-                str(opts.pynguin_seconds),
-            ],
-            cwd=ws.root,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=opts.pynguin_seconds * 4 + 120,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return None, {"error": f"pynguin did not run: {exc}"}
-    produced = sorted(out_dir.glob("test_*.py"))
-    if not produced:
-        tail = (done.stdout + done.stderr).strip().splitlines()[-3:]
-        return None, {"error": "pynguin wrote no tests: " + " / ".join(tail)[:300]}
-    tests_dir = ws.root / "tests"
-    tests_dir.mkdir(exist_ok=True)
-    dest = tests_dir / f"test_{Path(task.target).stem}_pynguin.py"
-    shutil.copy2(produced[0], dest)
-    return dest, {"seconds": round(time.monotonic() - started, 1)}
-
-
 def write_gold(ws: Workspace) -> tuple[list[Path], dict[str, Any]]:
     for path, text in ws.gold_tests.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
     return list(ws.gold_tests), {}
+
+
+def _engine(task: BenchTask, ws: Workspace, opts: SolveOptions) -> engines.EngineRun:
+    if opts.solver == "claude-code":
+        return engines.claude_code(
+            ws.root,
+            task.target,
+            python=ws.python,
+            model=opts.agent_model,
+            max_turns=opts.agent_max_turns,
+        )
+    if opts.solver == "coverup":
+        return engines.coverup(ws.root, task.target, exe=opts.coverup, model=opts.agent_model)
+    return engines.pynguin(ws.root, task.target, exe=opts.pynguin, seconds=opts.pynguin_seconds)
+
+
+def _label(opts: SolveOptions) -> str:
+    if opts.solver == "qasight":
+        return f"qasight:{opts.model_label}:{opts.level}"
+    if opts.solver in ("claude-code", "coverup"):
+        return f"{opts.solver}:{opts.agent_model or 'default'}"
+    return opts.solver
 
 
 def run_task(
@@ -159,9 +154,15 @@ def run_task(
                 tests, info = write_gold(ws)
                 if ws.gold_test_ids:
                     tests = [ws.root / i for i in ws.gold_test_ids]
-            elif opts.solver == "pynguin":
-                one, info = write_pynguin(task, ws, opts)
-                tests = [one] if one else []
+            elif opts.solver in ("pynguin", "claude-code", "coverup"):
+                ran = _engine(task, ws, opts)
+                tests = ran.tests
+                info = {
+                    "error": ran.error,
+                    "tokens": {"total": ran.tokens},
+                    "cost_usd": ran.cost_usd,
+                    **ran.info,
+                }
             else:
                 one, info = write_qasight(task, ws, runner, opts)
                 tests = [one] if one else []
@@ -171,6 +172,9 @@ def run_task(
                     k: info.get(k)
                     for k in ("quality", "quality_hard", "level", "model", "by_model")
                 }
+            if opts.solver in ("claude-code", "coverup"):
+                score.tokens = int((info.get("tokens") or {}).get("total") or 0)
+                score.cost_usd = info.get("cost_usd")
             if info.get("error"):
                 score.error = str(info["error"])
             if not tests:
