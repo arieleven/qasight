@@ -2,7 +2,7 @@
 type: spec
 status: current
 created: 2026-06-25
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 # Specs & ADRs
