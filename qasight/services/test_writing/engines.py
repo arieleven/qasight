@@ -1,0 +1,290 @@
+"""Test-writing engines: existing tools first, plugged in like Code quality's scanners.
+
+QASight doesn't need its own test writer to be the best one. It runs the
+tools that exist, scores every one of them the same way (``qasight
+test-bench``: real bugs caught, mutmut, coverage) and lets the user pick.
+
+``claude-code`` (default)
+    Plain Claude Code as an agent, on the user's own login (no API key): told
+    to write tests for the file, run them and stop when they pass. It scores
+    87.8% (Opus 5.5) on SWT-bench Verified.
+``qasight``
+    QASight's staged pipeline (levels, model mixes, planted bugs): one engine
+    among the others.
+``coverup``
+    CoverUp (plasma-umass/coverup, Apache 2.0), coverage-guided LLM test
+    generation. It calls the Anthropic or OpenAI API itself, so it needs
+    ``ANTHROPIC_API_KEY`` or ``OPENAI_API_KEY``; it is never run on the plan
+    login. Needs Python 3.10+ in the project.
+``pynguin``
+    Pynguin (se2p/pynguin), search-based generation with no model at all.
+    Needs Python 3.10+ and imports the module, so it runs in an isolated
+    environment.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Final
+
+ENGINE_ENV: Final[str] = "QASIGHT_WRITE_TESTS_ENGINE"
+DEFAULT_ENGINE: Final[str] = "claude-code"
+
+
+@dataclass(frozen=True)
+class Engine:
+    id: str
+    name: str
+    tagline: str
+    needs: str
+    uses_model: bool
+    license: str
+    url: str
+
+
+ENGINES: Final[tuple[Engine, ...]] = (
+    Engine(
+        "claude-code",
+        "Claude Code",
+        "The Claude Code agent writes the tests and runs them until they pass.",
+        "the Claude Code CLI, logged in (no API key)",
+        True,
+        "Anthropic",
+        "https://code.claude.com",
+    ),
+    Engine(
+        "qasight",
+        "QASight pipeline",
+        "Staged steps you pick on the cost and quality curve: review, planted bugs, raise the bar.",
+        "a model: Claude Code login or the provider from qasight ai setup",
+        True,
+        "MIT",
+        "https://github.com/arieleven/qasight",
+    ),
+    Engine(
+        "coverup",
+        "CoverUp",
+        "Asks the model for tests line by line where coverage is missing.",
+        "pip install coverup, and ANTHROPIC_API_KEY or OPENAI_API_KEY",
+        True,
+        "Apache-2.0",
+        "https://github.com/plasma-umass/coverup",
+    ),
+    Engine(
+        "pynguin",
+        "Pynguin",
+        "Search-based generation with no model: random calls, kept when they add coverage.",
+        "pip install pynguin (Python 3.10+); run it isolated, it imports your code",
+        False,
+        "MIT",
+        "https://github.com/se2p/pynguin",
+    ),
+)
+ENGINES_BY_ID: Final[dict[str, Engine]] = {e.id: e for e in ENGINES}
+
+
+class EngineError(ValueError):
+    """Unknown engine, or one that can't run here."""
+
+
+def resolve(
+    engine: str | None, env: dict[str, str] | None = None, *, pipeline_asked: bool = False
+) -> str:
+    """``--engine`` > ``QASIGHT_WRITE_TESTS_ENGINE`` > ``claude-code``.
+
+    *pipeline_asked* (the user passed a pipeline-only option such as ``--quality``)
+    picks ``qasight`` when neither the flag nor the variable names an engine.
+    """
+    source = os.environ if env is None else env
+    fallback = "qasight" if pipeline_asked else DEFAULT_ENGINE
+    name = (engine or source.get(ENGINE_ENV) or fallback).strip().lower()
+    if name not in ENGINES_BY_ID:
+        raise EngineError(f"pick an engine: {', '.join(ENGINES_BY_ID)}")
+    return name
+
+
+@dataclass
+class EngineRun:
+    engine: str
+    tests: list[Path] = field(default_factory=list)
+    tokens: int = 0
+    cost_usd: float | None = None
+    seconds: float = 0.0
+    model: str = ""
+    error: str | None = None
+    info: dict[str, Any] = field(default_factory=dict)
+
+
+AGENT_PROMPT = """Write pytest tests for `{target}` in this project.
+
+Put them in `{out}`. Test the behaviour its docstrings, comments and callers describe.
+Run them with `{python} -m pytest {out} -q` and fix the tests until they pass on the current
+code. Don't change any file except `{out}`. When the tests pass, stop.
+"""
+
+
+def claude_code(
+    root: Path,
+    target: str,
+    *,
+    python: str,
+    out: str | None = None,
+    model: str = "",
+    max_turns: int = 40,
+    timeout_s: float = 3600.0,
+) -> EngineRun:
+    """Plain Claude Code with file tools, and Bash only for the project's own pytest."""
+    from qasight.services.ai.providers.claude_code_provider import resolve_claude_cli
+
+    run = EngineRun("claude-code", model=model or "default")
+    exe = resolve_claude_cli()
+    if exe is None:
+        run.error = "Claude Code CLI not found (npm install -g @anthropic-ai/claude-code)"
+        return run
+    out_rel = out or f"tests/test_{Path(target).stem}_claude_code.py"
+    (root / out_rel).parent.mkdir(parents=True, exist_ok=True)
+    command = [
+        exe,
+        "--print",
+        "--output-format",
+        "json",
+        "--tools",
+        "Read,Write,Edit,Glob,Grep,Bash",
+        "--allowedTools",
+        f"Read,Write,Edit,Glob,Grep,Bash({python} -m pytest:*)",
+        "--strict-mcp-config",
+        "--disable-slash-commands",
+        "--no-session-persistence",
+        "--max-turns",
+        str(max_turns),
+    ]
+    if model and model.lower() != "default":
+        command += ["--model", model]
+    started = time.monotonic()
+    try:
+        done = subprocess.run(  # nosec: B603 - fixed argv, shell=False
+            command,
+            input=AGENT_PROMPT.format(target=target, out=out_rel, python=python),
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_s,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        run.error = f"Claude Code did not finish: {exc}"
+        return run
+    run.seconds = round(time.monotonic() - started, 1)
+    try:
+        payload = json.loads(done.stdout or "{}")
+    except ValueError:
+        payload = {}
+    usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+    run.tokens = sum(
+        int(usage.get(k) or 0)
+        for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens")
+    )
+    cost = payload.get("total_cost_usd")
+    run.cost_usd = float(cost) if isinstance(cost, int | float) else None
+    run.info = {"turns": payload.get("num_turns"), "stop": payload.get("subtype")}
+    path = root / out_rel
+    if path.is_file():
+        run.tests = [path]
+    else:
+        run.error = "Claude Code wrote no test file: " + (done.stderr or done.stdout)[-300:]
+    return run
+
+
+def coverup(
+    root: Path, target: str, *, exe: str = "coverup", model: str = "", timeout_s: float = 3600.0
+) -> EngineRun:
+    """CoverUp on one file; only with an API key of its own."""
+    run = EngineRun("coverup", model=model or "default")
+    if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("OPENAI_API_KEY")):
+        run.error = "CoverUp calls the model API itself: set ANTHROPIC_API_KEY or OPENAI_API_KEY"
+        return run
+    tests_dir = root / "tests"
+    tests_dir.mkdir(exist_ok=True)
+    before = set(tests_dir.glob("test_coverup_*.py"))
+    command = [
+        shutil.which(exe) or exe,
+        "--package-dir",
+        str((root / target).parent),
+        "--tests-dir",
+        str(tests_dir),
+        "--no-checkpoint",
+    ]
+    if model:
+        command += ["--model", model]
+    if os.environ.get("ANTHROPIC_API_KEY") and not os.environ.get("OPENAI_API_KEY"):
+        command += ["--prompt", "claude"]
+    command.append(str(root / target))
+    started = time.monotonic()
+    try:
+        done = subprocess.run(  # nosec: B603 - fixed argv, shell=False
+            command,
+            cwd=root,
+            env=dict(os.environ, PYTHONPATH=str(root)),
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        run.error = f"CoverUp did not finish: {exc}"
+        return run
+    run.seconds = round(time.monotonic() - started, 1)
+    run.tests = sorted(set(tests_dir.glob("test_coverup_*.py")) - before)
+    if not run.tests:
+        run.error = "CoverUp wrote no tests: " + (done.stdout + done.stderr)[-300:]
+    return run
+
+
+def pynguin(root: Path, target: str, *, exe: str = "pynguin", seconds: int = 60) -> EngineRun:
+    """Pynguin on one module; the test file lands in tests/."""
+    run = EngineRun("pynguin", model="none")
+    out_dir = root.parent / f"pynguin-out-{Path(target).stem}"
+    module = target.removesuffix(".py").replace("/", ".")
+    env = dict(os.environ, PYNGUIN_DANGER_AWARE="1", PYTHONPATH=str(root))
+    started = time.monotonic()
+    try:
+        done = subprocess.run(  # nosec: B603 - fixed argv, shell=False
+            [
+                shutil.which(exe) or exe,
+                "--project-path",
+                str(root),
+                "--module-name",
+                module,
+                "--output-path",
+                str(out_dir),
+                "--maximum-search-time",
+                str(seconds),
+            ],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=seconds * 4 + 120,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        run.error = f"Pynguin did not run: {exc}"
+        return run
+    run.seconds = round(time.monotonic() - started, 1)
+    produced = sorted(out_dir.glob("test_*.py"))
+    if not produced:
+        run.error = "Pynguin wrote no tests: " + (done.stdout + done.stderr)[-300:]
+        return run
+    dest = root / "tests" / f"test_{Path(target).stem}_pynguin.py"
+    dest.parent.mkdir(exist_ok=True)
+    shutil.copy2(produced[0], dest)
+    run.tests = [dest]
+    return run

@@ -1106,10 +1106,24 @@ qasight ai summary [--cycle NAME | --run-id ID] [--refresh]
 
 ## `qasight write-tests`
 
-Writes a pytest file for one Python file with a staged pipeline, scores it against planted bugs and keeps tokens and quality for the cost and quality curve (UI: **Settings → Test writing**). Design: [Test-Writing Pipeline and Quality Curve](../Specs%20&%20ADRs/Test-Writing%20Pipeline%20and%20Quality%20Curve%20-%202026-12-04.md). Code: `qasight/services/test_writing/`.
+Writes a pytest file for one Python file with the engine you pick, like Code quality's scanners: existing tools first, all scored the same way by `qasight test-bench`. Design: [Test-Writing Engines](../Specs%20&%20ADRs/Test-Writing%20Engines%20-%202026-12-05.md).
+
+| `--engine` | What runs | Needs |
+|------------|-----------|-------|
+| `claude-code` (default) | The Claude Code agent writes `tests/test_<name>_claude_code.py`, runs it and fixes it until it passes; may only run pytest | The Claude Code CLI, logged in (no API key) |
+| `qasight` | The staged pipeline below (levels, mixes, planted bugs, curve) | A model: Claude Code login or `qasight ai setup` |
+| `coverup` | [CoverUp](https://github.com/plasma-umass/coverup), coverage-guided LLM test generation, into `tests/test_coverup_*.py` | `pip install coverup` and its own `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`; never run on the plan login |
+| `pynguin` | [Pynguin](https://github.com/se2p/pynguin), search-based generation with no model | `pip install pynguin` (Python 3.10+); it imports your code, so run it isolated |
+
+Default: `--engine` > `QASIGHT_WRITE_TESTS_ENGINE` > `qasight` when a pipeline-only option is given (`--quality`, `--steps`, `--drafts`, `--rounds`) > `claude-code`. Another engine's run gets the same `--assess` score, `score_version` and `written` fingerprints, and is recorded, but stays off the level curve (it has no levels); `--model` passes the model to Claude Code or CoverUp. Exit `3` when the engine can't run or writes nothing.
+
+The `qasight` engine is a staged pipeline that scores the tests against planted bugs and keeps tokens and quality for the cost and quality curve (UI: **Settings → Test writing**). Design: [Test-Writing Pipeline and Quality Curve](../Specs%20&%20ADRs/Test-Writing%20Pipeline%20and%20Quality%20Curve%20-%202026-12-04.md). Code: `qasight/services/test_writing/`.
 
 ```bash
-qasight write-tests src/shop/cart.py                     # level from the curve's default, else review
+qasight write-tests src/shop/cart.py                     # Claude Code agent (the default engine)
+qasight write-tests src/shop/cart.py --engine pynguin    # no model; or coverup with its own API key
+qasight write-tests src/shop/cart.py --engine qasight    # pipeline, level from the curve's default, else review
+qasight write-tests src/shop/cart.py -q write --drafts 3 # three drafts merged without a model
 qasight write-tests src/shop/cart.py --quality raise-bar # one run gives every level's point
 qasight write-tests src/shop/cart.py --model haiku+sonnet # Haiku writes, Sonnet reviews and hunts
 qasight write-tests src/shop/cart.py --spec ticket.md --quality write
@@ -1137,6 +1151,8 @@ qasight write-tests --curve --model sonnet               # one model's curve
 | `--fixed FILE` | The code's correct version, when FILE carries a known real bug: scores whether the tests cement it and how many doubts are real |
 | `--no-assess` | Skip the whole-suite assessment at each level end |
 | `--rounds N` | `raise-bar`: rounds of the loop at most (default 4) |
+| `--drafts N` | The write step asks for N drafts (1 to 8, default 1) and merges them without a model: imports once, the first helper of a name, every test (a clashing name gets `_d<N>`). Testuary's first phase |
+| `--engine` | `claude-code`, `qasight`, `coverup` or `pynguin`; see the table above |
 | `--no-stop-early` | Run the second round even when no planted bug is left to catch |
 | `--no-judge` | Skip the no-op check: by default one model call at the end names the uncaught held-out planted bugs that change no result (with a reason each), and they leave the score |
 | `--no-record` | Don't keep the run for the curve |
@@ -1161,6 +1177,7 @@ qasight test-bench check bugsinpy --limit 20       # developer tests, no model: 
 qasight test-bench split bugsinpy                  # the frozen tune and held-out projects
 qasight test-bench run bugsinpy --model haiku --quality review --limit 10
 qasight test-bench run bugsinpy --solver pynguin   # the no-model baseline
+qasight test-bench run bugsinpy --solver claude-code --model sonnet   # plain Claude Code agent
 qasight test-bench run bugsinpy --split holdout --model haiku+sonnet   # counted look
 qasight test-bench report bench-results/           # detection with 95% intervals, paired tests
 qasight test-bench kept                            # write-tests tests still in git, by model
@@ -1171,7 +1188,7 @@ qasight test-bench kept                            # write-tests tests still in 
 | `check SUITE [--id ID] [--limit N] [--all]` | Runs each task's developer test with no model. Tasks that pass join the checked list in `~/.cache/qasight/bench/<suite>-validated.json` (`QASIGHT_BENCH_CACHE`). Exit `1` when none pass |
 | `split SUITE [--freeze] [--dir]` | Shows the frozen split. `--freeze` draws it once, whole projects per side, about 30% held out, and refuses to redraw |
 | `run SUITE --split tune\|holdout` | Default `tune`. `holdout` is logged per score version; after 3 looks it needs `--extra-look` |
-| `--solver qasight\|pynguin\|gold` | Our pipeline (`--quality`, `--model`, `--provider` as in `write-tests`), Pynguin (`--pynguin PATH`), or the developers' tests as the ceiling |
+| `--solver qasight\|claude-code\|coverup\|pynguin\|gold` | Every `write-tests` engine: our pipeline (`--quality`, `--model`, `--provider`, `--drafts` as in `write-tests`), the Claude Code agent (`--model`), CoverUp (`--coverup PATH`, `--model`, its own API key), Pynguin (`--pynguin PATH`), or the developers' tests as the ceiling. Rows are labelled `solver:model` |
 | `--id`, `--limit`, `--epochs` | Pick tasks (must be in the split), cap them, repeat each one |
 | `--unchecked` | Also run tasks that never passed `check` (not for reporting) |
 | `--no-mutation`, `--no-assess` | Skip mutmut, or skip our overall score |
