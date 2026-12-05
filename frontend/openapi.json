@@ -9570,6 +9570,96 @@
         "title": "WhoAmIResponse",
         "type": "object"
       },
+      "WriteTestsBestPoint": {
+        "properties": {
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "quality": {
+            "title": "Quality",
+            "type": "number"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "level",
+          "quality",
+          "tokens",
+          "cost_usd"
+        ],
+        "title": "WriteTestsBestPoint",
+        "type": "object"
+      },
+      "WriteTestsBestValue": {
+        "description": "The cheapest model and level reaching the top quality, and the dearest one there.",
+        "properties": {
+          "by": {
+            "enum": [
+              "cost",
+              "tokens"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "cheapest": {
+            "$ref": "#/components/schemas/WriteTestsBestPoint"
+          },
+          "dearest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WriteTestsBestPoint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "times": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Times"
+          },
+          "top_quality": {
+            "title": "Top Quality",
+            "type": "number"
+          }
+        },
+        "required": [
+          "by",
+          "top_quality",
+          "cheapest",
+          "dearest",
+          "times"
+        ],
+        "title": "WriteTestsBestValue",
+        "type": "object"
+      },
       "WriteTestsCurveLine": {
         "properties": {
           "created_at": {
@@ -9689,6 +9779,17 @@
             ],
             "title": "After"
           },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
           "level": {
             "anyOf": [
               {
@@ -9713,7 +9814,8 @@
           "tokens",
           "quality",
           "after",
-          "level"
+          "level",
+          "cost_usd"
         ],
         "title": "WriteTestsCurvePoint",
         "type": "object"
@@ -9731,6 +9833,16 @@
               }
             ],
             "title": "Baseline"
+          },
+          "best": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WriteTestsBestValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "fit": {
             "anyOf": [
@@ -9839,6 +9951,7 @@
           "fit",
           "lines",
           "models",
+          "best",
           "targets",
           "selected",
           "selected_from",
@@ -9963,6 +10076,7 @@
               "write",
               "review",
               "bug-hunt",
+              "raise-bar",
               "quick",
               "balanced",
               "max"

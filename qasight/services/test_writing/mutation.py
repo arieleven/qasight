@@ -7,6 +7,13 @@ each change: the pipeline's planted-bug step only sees the *guide* half, and the
 quality score only counts the *held-out* half, so the steps can't learn the
 answers to the score.
 
+Harder planted bugs (:func:`make_hard_mutants`) are the second bar the
+``raise_bar`` step moves to once the first set is all caught: a boundary moved
+the other way, ``min`` and ``max`` swapped, ``round``/``abs`` dropped, ``int``
+turned into ``round``, ``/`` turned into ``//``, ``x += y`` into ``x -= y``, a
+fallback (``a or b``) or a comprehension filter removed, an ``if`` branch
+switched off. They are split into guide and held-out halves the same way.
+
 The target file is changed in place while a mutant runs and always put back
 (``finally``). A copy of the original is kept next to it as
 ``<file>.qasight-original`` for the duration, and :func:`restore_leftover`
@@ -19,7 +26,7 @@ import ast
 import copy
 import hashlib
 import random
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -62,6 +69,8 @@ class Mutant:
     description: str  # "line 12: < -> <="
     source: str  # the whole mutated module
     held_out: bool
+    # 1: the standard set the quality score counts; 2: the harder bar of ``raise_bar``.
+    tier: int = 1
 
     @property
     def id(self) -> str:
@@ -207,6 +216,200 @@ def make_mutants(
     ranked = sorted(found, key=lambda f: _rank_key(f"{f[0]}:{f[3]}", salt))
     held = {f[0] for f in ranked[1::2]}
     return [Mutant(i, line, kind, desc, src, i in held) for i, line, kind, desc, src in found]
+
+
+# --- the harder bar ---------------------------------------------------------
+
+HARD_INDEX_OFFSET = 100_000  # keeps hard mutant indexes apart from the standard ones
+_CALL_SWAPS = {
+    "min": "max",
+    "max": "min",
+    "floor": "ceil",
+    "ceil": "floor",
+    "any": "all",
+    "all": "any",
+}
+_DROP_CALLS = frozenset({"round", "abs", "sorted", "reversed", "strip", "lower", "upper"})
+_AUG_SWAPS: dict[type[ast.operator], type[ast.operator]] = {
+    ast.Add: ast.Sub,
+    ast.Sub: ast.Add,
+    ast.Mult: ast.Div,
+    ast.Div: ast.Mult,
+}
+
+
+def _call_name(node: ast.Call) -> str:
+    func = node.func
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return ""
+
+
+def _hard_sites(
+    tree: ast.AST, source_lines: list[str]
+) -> list[tuple[int, str, str, Callable[[ast.AST], ast.AST | None]]]:
+    """Places for the harder bugs. ``apply`` changes the node, or returns its replacement."""
+    docstrings = _docstring_nodes(tree)
+    sites: list[tuple[int, str, str, Callable[[ast.AST], ast.AST | None]]] = []
+    for index, node in enumerate(ast.walk(tree)):
+        # A comprehension has no line of its own; its target's line is the one.
+        line = getattr(node, "lineno", 0) or getattr(getattr(node, "target", None), "lineno", 0)
+        if line and _skip_line(source_lines, line):
+            continue
+        if isinstance(node, ast.Constant) and id(node) not in docstrings:
+            value = node.value
+            if isinstance(value, int) and not isinstance(value, bool) and abs(value) < 10**9:
+
+                def minus(n: ast.AST) -> None:
+                    n.value = n.value - 1  # type: ignore[attr-defined]
+
+                sites.append((index, "boundary", f"line {line}: {value} -> {value - 1}", minus))
+            elif isinstance(value, float) and value not in (0.0,):
+                bumped = value * 1.01 if abs(value) > 1e-12 else 0.01
+
+                def bump(n: ast.AST, b: float = bumped) -> None:
+                    n.value = b  # type: ignore[attr-defined]
+
+                sites.append((index, "boundary", f"line {line}: {value!r} -> {bumped!r}", bump))
+        elif isinstance(node, ast.Call):
+            name = _call_name(node)
+            if name in _CALL_SWAPS:
+                swap = _CALL_SWAPS[name]
+
+                def swap_call(n: ast.AST, s: str = swap) -> None:
+                    func = n.func  # type: ignore[attr-defined]
+                    if isinstance(func, ast.Name):
+                        func.id = s
+                    else:
+                        func.attr = s
+
+                sites.append((index, "call", f"line {line}: {name}() -> {swap}()", swap_call))
+            elif name == "int" and len(node.args) == 1 and not node.keywords:
+
+                def to_round(n: ast.AST) -> None:
+                    n.func = ast.Name(id="round", ctx=ast.Load())  # type: ignore[attr-defined]
+
+                sites.append((index, "rounding", f"line {line}: int() -> round()", to_round))
+            if name in _DROP_CALLS:
+                if isinstance(node.func, ast.Attribute):
+
+                    def drop_method(n: ast.AST) -> ast.AST:
+                        return n.func.value  # type: ignore[attr-defined, no-any-return]
+
+                    sites.append((index, "rounding", f"line {line}: drop .{name}()", drop_method))
+                elif node.args:
+
+                    def drop_call(n: ast.AST) -> ast.AST:
+                        return n.args[0]  # type: ignore[attr-defined, no-any-return]
+
+                    sites.append((index, "rounding", f"line {line}: drop {name}()", drop_call))
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+
+            def floor_div(n: ast.AST) -> None:
+                n.op = ast.FloorDiv()  # type: ignore[attr-defined]
+
+            sites.append((index, "rounding", f"line {line}: / -> //", floor_div))
+        elif isinstance(node, ast.AugAssign) and type(node.op) in _AUG_SWAPS:
+            aug = _AUG_SWAPS[type(node.op)]
+
+            def swap_aug(n: ast.AST, s: type[ast.operator] = aug) -> None:
+                n.op = s()  # type: ignore[attr-defined]
+
+            sites.append(
+                (
+                    index,
+                    "arithmetic",
+                    f"line {line}: {_SYMBOLS[type(node.op)]}= -> {_SYMBOLS[aug]}=",
+                    swap_aug,
+                )
+            )
+        elif isinstance(node, ast.BoolOp) and len(node.values) == 2:
+            word = "or" if isinstance(node.op, ast.Or) else "and"
+
+            def keep_first(n: ast.AST) -> ast.AST:
+                return n.values[0]  # type: ignore[attr-defined, no-any-return]
+
+            sites.append((index, "fallback", f"line {line}: `a {word} b` -> `a`", keep_first))
+        elif isinstance(node, ast.comprehension) and node.ifs:
+
+            def drop_filter(n: ast.AST) -> None:
+                n.ifs = []  # type: ignore[attr-defined]
+
+            sites.append(
+                (index, "filter", f"line {line}: drop the comprehension's `if`", drop_filter)
+            )
+        elif isinstance(node, ast.If):
+
+            def branch_off(n: ast.AST) -> None:
+                n.test = ast.Constant(value=False)  # type: ignore[attr-defined]
+
+            sites.append((index, "branch", f"line {line}: `if` branch never taken", branch_off))
+    return sites
+
+
+def _replace_child(tree: ast.AST, old: ast.AST, new: ast.AST) -> bool:
+    for parent in ast.walk(tree):
+        for field, value in ast.iter_fields(parent):
+            if value is old:
+                setattr(parent, field, new)
+                return True
+            if isinstance(value, list):
+                for i, item in enumerate(value):
+                    if item is old:
+                        value[i] = new
+                        return True
+    return False
+
+
+def make_hard_mutants(
+    source: str,
+    *,
+    max_mutants: int = DEFAULT_MAX_MUTANTS,
+    salt: str = "",
+    avoid: Iterable[str] = (),
+) -> list[Mutant]:
+    """The harder bar: up to *max_mutants* tier-2 mutants, split in halves like the first set.
+
+    *avoid* holds mutated sources already planted (the first set), so the same change
+    is never counted twice.
+    """
+    tree = ast.parse(source)
+    lines = source.splitlines()
+    sites = _hard_sites(tree, lines)
+    rng = random.Random(hashlib.sha256(("hard\n" + source).encode()).hexdigest())  # noqa: S311
+    if len(sites) > max_mutants:
+        sites = sorted(rng.sample(sites, max_mutants), key=lambda s: s[0])
+    original = ast.unparse(tree)
+    seen = set(avoid) | {original}
+    found: list[tuple[int, int, str, str, str]] = []
+    for index, kind, description, apply in sites:
+        fresh = copy.deepcopy(tree)
+        for walk_index, node in enumerate(ast.walk(fresh)):
+            if walk_index == index:
+                replacement = apply(node)
+                if replacement is not None and not _replace_child(fresh, node, replacement):
+                    replacement = None
+                    fresh = None  # type: ignore[assignment]
+                break
+        if fresh is None:
+            continue
+        try:
+            mutated = ast.unparse(ast.fix_missing_locations(fresh))
+            compile(mutated, "<mutant>", "exec")
+        except (SyntaxError, ValueError, TypeError):
+            continue
+        if mutated in seen:
+            continue
+        seen.add(mutated)
+        line = int(description.split(":")[0].removeprefix("line ") or 0)
+        found.append((HARD_INDEX_OFFSET + index, line, kind, description, mutated))
+    ranked = sorted(found, key=lambda f: _rank_key(f"hard:{f[0]}:{f[3]}", salt))
+    held = {f[0] for f in ranked[1::2]}
+    return [
+        Mutant(i, line, kind, desc, src, i in held, tier=2) for i, line, kind, desc, src in found
+    ]
 
 
 def restore_leftover(path: Path) -> bool:

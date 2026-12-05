@@ -3,7 +3,9 @@
 The steps run in one fixed order, and each level is a prefix of it, named for
 what it adds: ``write`` writes the tests and fixes them until they run,
 ``review`` adds a review and a coverage pass, ``bug-hunt`` adds the planted-bug
-passes. Because the levels are prefixes, one ``bug-hunt`` run can be scored at
+passes, and ``raise-bar`` loops: once every planted bug is caught it plants
+harder ones and asks for tricky inputs, until nothing is left to catch. Because
+the levels are prefixes, one ``raise-bar`` run can be scored at
 the end of each level and gives the whole cost and quality curve for that file.
 The first names (``quick``, ``balanced``, ``max``) are still accepted.
 
@@ -81,7 +83,16 @@ STEPS: Final[tuple[Step, ...]] = (
     Step(
         "second_round",
         "Second round",
-        "Run the reviewer, coverage and planted-bug steps once more on what is left.",
+        "Run the reviewer, coverage and planted-bug steps once more on what is left "
+        "(skipped when nothing is left to catch).",
+    ),
+    Step(
+        "raise_bar",
+        "Raise the bar",
+        "Loop: add tests for the planted bugs still caught by nothing; once none are left, plant "
+        "harder ones (boundaries moved both ways, min and max swapped, rounding dropped, "
+        "fallbacks and filters removed) and ask for tricky inputs (rounding, empty, huge, "
+        "negative). Stops when nothing is left to catch or a round adds nothing.",
     ),
 )
 
@@ -118,6 +129,13 @@ LEVELS: Final[tuple[Level, ...]] = (
         "bug-hunt",
         "Planted-bug hunt",
         "before a release: plants small bugs and adds tests for the ones that slip through",
+        _upto("second_round"),
+    ),
+    Level(
+        "raise-bar",
+        "Reach 100, then raise the bar",
+        "the most you can get: keeps planting harder bugs and tricky inputs until nothing "
+        "slips through",
         STEP_IDS,
     ),
 )

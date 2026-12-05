@@ -261,6 +261,7 @@ def _summary(runs: list[dict[str, Any]]) -> dict[str, Any]:
                     "quality": quality,
                     "after": point.get("after"),
                     "level": level,
+                    "cost_usd": _num(point.get("cost_usd")),
                 }
             )
             if level and point.get("after") != "baseline":
@@ -328,6 +329,47 @@ def _summary(runs: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def best_value(models: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The cheapest model and level that reach the best measured quality, and the dearest.
+
+    Over every model's standard level medians: the top quality, the cheapest point
+    within 0.5 of it (by API-price cost when every such point has one, else by
+    tokens) and the most expensive point at that quality, so the page and the CLI
+    can say "the same quality for 1/60 of the price".
+    """
+    points = [
+        {"model": m["model"], **level}
+        for m in models
+        for level in m.get("levels") or []
+        if level.get("standard") and level.get("quality") is not None
+    ]
+    if not points:
+        return None
+    top = max(float(p["quality"]) for p in points)
+    near = [p for p in points if float(p["quality"]) >= top - 0.5]
+    by_cost = all(p.get("cost_usd") for p in near)
+    key = (lambda p: float(p["cost_usd"])) if by_cost else (lambda p: float(p["tokens"]))
+    cheap, dear = min(near, key=key), max(near, key=key)
+
+    def brief(p: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "model": p["model"],
+            "level": p["name"],
+            "quality": p["quality"],
+            "tokens": p["tokens"],
+            "cost_usd": p.get("cost_usd"),
+        }
+
+    times = key(dear) / key(cheap) if key(cheap) > 0 else None
+    return {
+        "by": "cost" if by_cost else "tokens",
+        "top_quality": round(top, 1),
+        "cheapest": brief(cheap),
+        "dearest": brief(dear) if dear is not cheap else None,
+        "times": round(times, 1) if times and dear is not cheap else None,
+    }
+
+
 def model_of(record: dict[str, Any]) -> str:
     """The model a record was written with (``default`` when the provider picked it)."""
     model = str(record.get("model") or "").strip()
@@ -363,6 +405,7 @@ def curve(
         "model": model,
         **_summary(chosen),
         "models": models,
+        "best": best_value(models),
         "selected": picked,
         "selected_from": picked_from,
         "selected_model": picked_model,

@@ -39,6 +39,8 @@ _SKIP_DIRS = frozenset(
 MAX_RELATED = 6
 MAX_EXAMPLE_CHARS = 4_000
 MAX_SOURCE_CHARS = 60_000
+MAX_IMPORTED = 4
+MAX_IMPORTED_CHARS = 8_000
 
 
 class TargetError(ValueError):
@@ -63,6 +65,8 @@ class Context:
     public_names: list[str] = field(default_factory=list)
     related_tests: list[Path] = field(default_factory=list)
     examples: list[tuple[str, str]] = field(default_factory=list)  # (rel path, text)
+    # Project modules the target imports, so tests of multi-file code know what they return.
+    imports: list[tuple[str, str]] = field(default_factory=list)  # (rel path, text)
 
 
 def is_test_file(path: Path) -> bool:
@@ -123,6 +127,59 @@ def public_names(source: str) -> list[str]:
                 ):
                     names.append(f"  {node.name}.{item.name}({ast.unparse(item.args)})")
     return names
+
+
+def _module_file(root: Path, dotted: str) -> Path | None:
+    base = root.joinpath(*dotted.split("."))
+    for candidate in (base.with_suffix(".py"), base / "__init__.py"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def imported_modules(target: Target) -> list[tuple[str, str]]:
+    """Project files the target imports (``from .money import x``, ``import shop.tax``).
+
+    Only files inside the project, never the target or a test, at most
+    :data:`MAX_IMPORTED` of them, each cut at :data:`MAX_IMPORTED_CHARS`.
+    """
+    package = target.module.rsplit(".", 1)[0] if "." in target.module else ""
+    names: list[str] = []
+    for node in ast.walk(ast.parse(target.source)):
+        if isinstance(node, ast.ImportFrom):
+            if node.level:
+                parts = package.split(".") if package else []
+                parts = parts[: len(parts) - (node.level - 1)] if node.level > 1 else parts
+                base = ".".join([*parts, node.module] if node.module else parts)
+            else:
+                base = node.module or ""
+            if base:
+                names.append(base)
+            # ``from shop import money`` names a module too.
+            names += [f"{base}.{alias.name}" if base else alias.name for alias in node.names]
+        elif isinstance(node, ast.Import):
+            names += [alias.name for alias in node.names]
+    root = target.root
+    found: list[tuple[str, str]] = []
+    seen: set[Path] = {target.path}
+    for name in names:
+        path = _module_file(root, name)
+        if path is None:
+            # A package may live one folder down (``src/``); look next to the target's top.
+            top = target.path.parent
+            for _ in range(target.module.count(".")):
+                top = top.parent
+            path = _module_file(top, name)
+        if path is None or path in seen or is_test_file(path):
+            continue
+        seen.add(path)
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if not text.strip():
+            continue
+        found.append((path.relative_to(root).as_posix(), text[:MAX_IMPORTED_CHARS]))
+        if len(found) >= MAX_IMPORTED:
+            break
+    return found
 
 
 def iter_test_files(root: Path) -> list[Path]:

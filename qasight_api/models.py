@@ -1633,6 +1633,7 @@ class WriteTestsCurvePoint(ApiModel):
     quality: float
     after: str | None = None
     level: str | None = None
+    cost_usd: float | None = None
 
 
 class WriteTestsCurveLine(ApiModel):
@@ -1689,6 +1690,24 @@ class WriteTestsModelCurve(ApiModel):
     fit: WriteTestsFit | None = None
 
 
+class WriteTestsBestPoint(ApiModel):
+    model: str
+    level: str
+    quality: float
+    tokens: int
+    cost_usd: float | None = None
+
+
+class WriteTestsBestValue(ApiModel):
+    """The cheapest model and level reaching the top quality, and the dearest one there."""
+
+    by: Literal["cost", "tokens"]
+    top_quality: float
+    cheapest: WriteTestsBestPoint
+    dearest: WriteTestsBestPoint | None = None
+    times: float | None = None
+
+
 class WriteTestsCurveResponse(ApiModel):
     """The cost and quality curve of ``qasight write-tests``: tokens on x, quality on y.
 
@@ -1704,6 +1723,7 @@ class WriteTestsCurveResponse(ApiModel):
     fit: WriteTestsFit | None = None
     lines: list[WriteTestsCurveLine]
     models: list[WriteTestsModelCurve] = Field(default_factory=list)
+    best: WriteTestsBestValue | None = None
     targets: list[str] = Field(default_factory=list)
     selected: str
     selected_from: str
@@ -1713,6 +1733,6 @@ class WriteTestsCurveResponse(ApiModel):
 
 
 class WriteTestsLevelRequest(ApiModel):
-    level: Literal["write", "review", "bug-hunt", "quick", "balanced", "max"]
+    level: Literal["write", "review", "bug-hunt", "raise-bar", "quick", "balanced", "max"]
     # The model to write with ("" = the provider's own); left as it is when omitted.
     model: str | None = Field(None, max_length=200)

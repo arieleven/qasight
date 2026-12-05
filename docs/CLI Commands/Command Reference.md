@@ -2,7 +2,7 @@
 type: reference
 status: current
 created: 2026-06-25
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 # Command Reference
@@ -1110,7 +1110,8 @@ Writes a pytest file for one Python file with a staged pipeline, scores it again
 
 ```bash
 qasight write-tests src/shop/cart.py                     # level from the curve's default, else review
-qasight write-tests src/shop/cart.py --quality bug-hunt  # one run gives every level's point
+qasight write-tests src/shop/cart.py --quality raise-bar # one run gives every level's point
+qasight write-tests src/shop/cart.py --model haiku+sonnet # Haiku writes, Sonnet reviews and hunts
 qasight write-tests src/shop/cart.py --spec ticket.md --quality write
 qasight write-tests src/shop/cart.py -q write --model opus # Claude Code model aliases: haiku, sonnet, opus
 qasight write-tests --plan --quality review              # the steps a level runs; no model call
@@ -1120,21 +1121,23 @@ qasight write-tests --curve --model sonnet               # one model's curve
 
 | Option | Meaning |
 |--------|---------|
-| `--quality`, `-q` | `write` (write and fix: spec list, context, examples, write, run and repair, trust checks), `review` (+ self-review, reviewer, coverage), `bug-hunt` (+ planted bugs, more attempts, second round). The first names `quick`, `balanced`, `max` still work. Default: `--quality` > `TESTO_WRITE_TESTS_QUALITY` / `settings: {write_tests: {quality}}` > the level picked on the curve in the UI > `review` |
+| `--quality`, `-q` | `write` (write and fix: spec list, context, examples, write, run and repair, trust checks), `review` (+ self-review, reviewer, coverage), `bug-hunt` (+ planted bugs, more attempts, second round), `raise-bar` (+ a loop: once every planted bug is caught, harder planted bugs and tricky inputs, until nothing is left). The first names `quick`, `balanced`, `max` still work. Default: `--quality` > `TESTO_WRITE_TESTS_QUALITY` / `settings: {write_tests: {quality}}` > the level picked on the curve in the UI > `review` |
 | `--steps a,b,c` | Run these step ids (in the pipeline's order) instead of a level; `write` is always included |
 | `--spec FILE` | Spec, ticket or docs the tests follow |
 | `--out FILE`, `--force` | Test file to write (default `tests/test_<name>_qasight.py`); refuses to replace one without `--force` |
 | `--tests FILE` | Existing tests to score with (default: the test files that import the target) |
-| `--provider`, `--model`, `--reviewer-model` | Model override; default is the `qasight ai setup` provider, else the Claude Code CLI with its own login (no key). Without `--model` (and `--provider`): `QASIGHT_WRITE_TESTS_MODEL` / `TESTO_WRITE_TESTS_MODEL` > the model picked on the curve in the UI > the provider's own. `--reviewer-model` gives the reviewer step (and the no-op check) a different model. With `--curve`, `--model` shows only that model's runs |
+| `--provider`, `--model`, `--reviewer-model` | Model override; default is the `qasight ai setup` provider, else the Claude Code CLI with its own login (no key). Without `--model` (and `--provider`): `QASIGHT_WRITE_TESTS_MODEL` / `TESTO_WRITE_TESTS_MODEL` > the model picked on the curve in the UI > the provider's own. `--reviewer-model` gives the reviewer step (and the no-op check) a different model. A mix `WRITER+HUNTER` (`haiku+sonnet`) has the hunter answer the reviewer's critique, planted bugs, more attempts, raising the bar and the no-op check, and the writer everything else; it is its own curve. With `--curve`, `--model` shows only that model's runs |
 | `--python PATH` | Interpreter that runs the tests (default: the one running qasight) |
 | `--max-mutants N` | Planted bugs (default 60); half guide the planted-bug step, half are kept for the score |
 | `--park-doubts` | Mark doubted tests `xfail(strict=True, reason="qasight-doubt: ...")` so the suite is green; by default they stay red |
 | `--measure-steps` | Score after every step, not only at the end of each level |
+| `--rounds N` | `raise-bar`: rounds of the loop at most (default 4) |
+| `--no-stop-early` | Run the second round even when no planted bug is left to catch |
 | `--no-judge` | Skip the no-op check: by default one model call at the end names the uncaught held-out planted bugs that change no result (with a reason each), and they leave the score |
 | `--no-record` | Don't keep the run for the curve |
 | `--json` | The run record as JSON (on by itself for coding agents) |
 
-Quality is the share of held-out planted bugs that the related existing tests plus the new file catch, counting only tests that pass on the current code; the 0-token point is the existing tests alone. Planted changes that change no result (`x > 5` to `x >= 5` where both give the same value at 5) can't be caught by any test; the no-op check leaves them out of every point, and the run lists them under `equivalent` with the score before the check as `quality_raw`. Each model gets its own curve (`models` in the JSON), so the UI can compare them and save a model and level pair. Tokens are input (with cache writes) plus output over every model call; cache reads and the API-price cost are reported apart. The target file is changed in place while a planted bug runs and always restored (`<file>.qasight-original` is put back on the next run if a process was killed). Python and pytest only for now.
+Quality is the share of held-out planted bugs that the related existing tests plus the new file catch, counting only tests that pass on the current code; the 0-token point is the existing tests alone. Planted changes that change no result (`x > 5` to `x >= 5` where both give the same value at 5) can't be caught by any test; the no-op check leaves them out of every point, and the run lists them under `equivalent` with the score before the check as `quality_raw`. Each model (and mix) gets its own curve (`models` in the JSON), so the UI can compare them and save a model and level pair; `best` names the cheapest model and level reaching the top quality against the dearest one there, and `--curve` prints it. A `raise-bar` run also reports `quality_hard` (the harder planted bugs' held-out half), its rounds under `bar`, and tokens and cost per model under `by_model`. Context packing includes the project modules the target imports. Design: [Mixed Models and Raise the Bar](../Specs%20&%20ADRs/Mixed%20Models%20and%20Raise%20the%20Bar%20-%202026-12-05.md). Tokens are input (with cache writes) plus output over every model call; cache reads and the API-price cost are reported apart. The target file is changed in place while a planted bug runs and always restored (`<file>.qasight-original` is put back on the next run if a process was killed). Python and pytest only for now.
 
 Exit codes: `0` written; `1` written, and some tests fail because the code may be wrong (listed under `doubts`, the only part a person needs to read); `2` bad input, no model, or the test file already exists; `3` the model failed part-way (what was written is kept and reported).
 

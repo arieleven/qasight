@@ -34,15 +34,24 @@ def _fail(message: str, code: EngineExitCode, as_json: bool) -> typer.Exit:
     return typer.Exit(int(code))
 
 
+def split_mix(model: str | None) -> tuple[str | None, str | None]:
+    """``haiku+sonnet`` -> (``haiku``, ``sonnet``): the writer, and the hunter of a mix."""
+    if not model or "+" not in model:
+        return model, None
+    writer, _, hunter = model.partition("+")
+    return writer.strip() or None, hunter.strip() or None
+
+
 def _providers(
     provider: str | None, model: str | None, reviewer_model: str | None
-) -> tuple[Any, Any]:
+) -> tuple[Any, Any, Any]:
     from qasight.services.ai import build_ai_provider
     from qasight.services.ai.cli_settings import PROVIDERS, detect_settings, settings_store
     from qasight.services.ai.integration_settings import AiIntegrationSettings
     from qasight.services.ai.provider_base import AiProviderName
 
     settings = settings_store().get()
+    model, hunter_model = split_mix(model)
     if provider:
         name = provider.strip().lower()
         if name not in PROVIDERS:
@@ -72,13 +81,16 @@ def _providers(
     writer = build_ai_provider(
         config=settings.to_provider_config(), runtime_api_key=settings.runtime_api_key
     )
-    reviewer = None
-    if reviewer_model:
-        reviewer = build_ai_provider(
-            config=replace(settings, model=reviewer_model).to_provider_config(),
+
+    def other(name: str | None) -> Any:
+        if not name:
+            return None
+        return build_ai_provider(
+            config=replace(settings, model=name).to_provider_config(),
             runtime_api_key=settings.runtime_api_key,
         )
-    return writer, reviewer
+
+    return writer, other(reviewer_model), other(hunter_model)
 
 
 def _level_line(level: dict[str, Any], selected: str | None, indent: str = "  ") -> str:
@@ -94,7 +106,10 @@ def _curve_text(data: dict[str, Any]) -> str:
     from qasight.services.test_writing.store import predicted
 
     if not data["runs"]:
-        return "No test-writing runs recorded yet. Run `qasight write-tests FILE --quality bug-hunt` to get the curve."
+        return (
+            "No test-writing runs recorded yet. "
+            "Run `qasight write-tests FILE --quality raise-bar` to get the curve."
+        )
     scope = ", ".join(x for x in (data["target"], data.get("model")) if x)
     lines = [f"Cost and quality curve ({data['runs']} run(s){', ' + scope if scope else ''}):"]
     if data["baseline"] is not None:
@@ -112,6 +127,20 @@ def _curve_text(data: dict[str, Any]) -> str:
             mark = "  <- default" if curve["model"] == data.get("selected_model") else ""
             lines.append(f"  {curve['model']}{mark}")
             lines += [_level_line(level, None, "    ") for level in curve["levels"]]
+    best = data.get("best")
+    if best and best.get("dearest") and len(models) > 1:
+        cheap, dear = best["cheapest"], best["dearest"]
+
+        def price(p: dict[str, Any]) -> str:
+            if best["by"] == "cost":
+                return f"${p['cost_usd']:.2f}"
+            return f"{p['tokens']:,} tokens"
+
+        lines.append(
+            f"Best value: {cheap['model']} {cheap['level']} reaches {cheap['quality']} for "
+            f"{price(cheap)}; {dear['model']} {dear['level']} gets {dear['quality']} for "
+            f"{price(dear)} ({best['times']}x the {'price' if best['by'] == 'cost' else 'tokens'})."
+        )
     picked_model = data.get("selected_model") or "the provider's own"
     lines.append(
         f"Default level: {data['selected']} ({data['selected_from']}); model: {picked_model}."
@@ -133,6 +162,16 @@ def _result_text(result: dict[str, Any]) -> str:
             f"Quality {result['quality']}: the tests catch {score['caught']} of {score['mutants']} "
             f"planted bugs{since}."
         )
+    if result.get("quality_hard") is not None:
+        lines.append(
+            f"Harder bar {result['quality_hard']}: {score.get('hard_caught')} of "
+            f"{score.get('hard_mutants')} harder planted bugs caught."
+        )
+    for entry in result.get("bar") or []:
+        lines.append(
+            f"  round {entry['round']} (bar {entry['bar']}, {entry['left']} of {entry['pool']} "
+            f"guide bugs left): {entry['did']}"
+        )
     if result.get("equivalent"):
         lines.append(
             f"Left out of the score: {len(result['equivalent'])} planted change(s) that change no "
@@ -141,6 +180,14 @@ def _result_text(result: dict[str, Any]) -> str:
         lines += [f"  {e['change'].lstrip('- ')}: {e['reason']}" for e in result["equivalent"]]
     cost = f" (about ${result['cost_usd']:.2f} at API prices)" if result.get("cost_usd") else ""
     lines.append(f"Tokens {result['tokens']['total']:,} in {result['calls']} model call(s){cost}.")
+    by_model = result.get("by_model") or {}
+    if len(by_model) > 1:
+        parts = [
+            f"{name} {usage['tokens']:,} tokens"
+            + (f" ${usage['cost_usd']:.2f}" if usage.get("cost_usd") else "")
+            for name, usage in by_model.items()
+        ]
+        lines.append("By model: " + ", ".join(parts) + ".")
     curve = [
         f"{p['after']} {p['quality']} @ {p['tokens']:,}"
         for p in result["points"]
@@ -165,7 +212,8 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         None,
         "--quality",
         "-q",
-        help="write, review or bug-hunt (default: the level picked on the curve, else review). "
+        help="write, review, bug-hunt or raise-bar (default: the level picked on the curve, "
+        "else review). "
         "The first names quick, balanced and max still work.",
     ),
     steps: str = typer.Option(
@@ -193,8 +241,9 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
     model: str = typer.Option(
         None,
         "--model",
-        help="Model that writes the tests, e.g. haiku, sonnet, opus (default: the one picked "
-        "on the curve, else the provider's). With --curve: only that model's runs.",
+        help="Model that writes the tests, e.g. haiku, sonnet, opus, or a mix such as "
+        "haiku+sonnet (Haiku writes, Sonnet reviews and hunts for bugs). Default: the one "
+        "picked on the curve, else the provider's. With --curve: only that model's runs.",
     ),
     reviewer_model: str = typer.Option(
         None,
@@ -225,6 +274,14 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         help="With --curve: add runs from a JSON-lines file first.",
         exists=True,
         dir_okay=False,
+    ),
+    rounds: int = typer.Option(
+        4, "--rounds", min=1, max=20, help="raise-bar: rounds of the loop at most."
+    ),
+    no_stop_early: bool = typer.Option(
+        False,
+        "--no-stop-early",
+        help="Run every planted-bug step even when no planted bug is left to catch.",
     ),
     no_judge: bool = typer.Option(
         False,
@@ -294,7 +351,7 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
     if model is None and provider is None:
         model, _where = store.default_model()
     try:
-        writer, reviewer = _providers(provider, model, reviewer_model)
+        writer, reviewer, hunter = _providers(provider, model, reviewer_model)
     except (RuntimeError, ValueError, AiProviderError) as exc:
         raise _fail(str(exc), EngineExitCode.INVALID_INPUT, as_json) from None
 
@@ -312,6 +369,8 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         measure_steps=measure_steps,
         tests=tuple(tests or ()),
         judge=not no_judge,
+        rounds=rounds,
+        stop_early=not no_stop_early,
     )
 
     def progress(message: str) -> None:
@@ -319,7 +378,12 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
 
     with Runner(root, python=python) as runner:
         pipeline = Pipeline(
-            options, writer=writer, reviewer=reviewer, runner=runner, progress=progress
+            options,
+            writer=writer,
+            reviewer=reviewer,
+            hunter=hunter,
+            runner=runner,
+            progress=progress,
         )
         try:
             result = pipeline.run().to_dict()

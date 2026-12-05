@@ -37,7 +37,17 @@ def _header(ctx: Context, out_rel: str) -> str:
     return (
         f"Project file under test: {target.rel} (import it as `{target.module}`).\n"
         f"The test file will be saved as {out_rel} and run from the project root with pytest.\n\n"
-        f"Public names:\n{names}\n\n" + _code(target.source, f"Source of {target.rel}")
+        f"Public names:\n{names}\n\n"
+        + _code(target.source, f"Source of {target.rel}")
+        + _imported(ctx)
+    )
+
+
+def _imported(ctx: Context) -> str:
+    if not ctx.imports:
+        return ""
+    return "\n\nProject modules it imports (for reference; test them only through it):\n" + (
+        "\n\n".join(_code(text, f"Source of {path}") for path, text in ctx.imports)
     )
 
 
@@ -153,13 +163,41 @@ def coverage(ctx: Context, out_rel: str, tests: str, missing: Sequence[str]) -> 
     )
 
 
-def mutation(ctx: Context, out_rel: str, tests: str, survivors: Sequence[str]) -> str:
+def mutation(
+    ctx: Context, out_rel: str, tests: str, survivors: Sequence[str], *, harder: bool = False
+) -> str:
     listed = "\n".join(survivors)
+    hint = (
+        "These are harder ones: a boundary moved the other way, min and max swapped, rounding "
+        "or abs dropped, a fallback or a filter removed, a branch switched off. Pick inputs that "
+        "sit exactly on each boundary, values that only differ after rounding, and inputs that "
+        "take the branch or need the fallback. "
+        if harder
+        else ""
+    )
     return (
         "Each change below was planted in the code under test one at a time, and every test still "
         "passed. Add tests that would fail on each change, with the expected value taken from the "
-        "documented intent. A change that doesn't alter behaviour can be ignored.\n\n"
+        f"documented intent. {hint}A change that doesn't alter behaviour can be ignored.\n\n"
         f"Changes no test noticed:\n{listed}\n\n{RULES}\n\n{_header(ctx, out_rel)}\n\n"
+        + _code(tests, f"Current {out_rel}")
+        + f"\n\n{ANSWER_FILE}"
+    )
+
+
+def edges(ctx: Context, out_rel: str, tests: str) -> str:
+    return (
+        "Every planted bug is caught by this test file. Raise the bar: for each public function, "
+        "list the tricky inputs no test uses yet, and add a test for each one whose result the "
+        "docs, names or comments settle:\n"
+        "- rounding: halves (0.005, 2.5), values a float can't hold exactly (0.1 + 0.2), "
+        "results just under a whole number\n"
+        "- empty: empty list, string or dict, None where allowed, zero\n"
+        "- huge: very large numbers (10**12), long inputs\n"
+        "- negative values, and each threshold exactly, one step above and one step below\n"
+        "- invalid input the docs say raises an error\n"
+        "Skip inputs whose expected result the docs don't settle; never copy what the code "
+        f"returns.\n\n{RULES}\n\n{_header(ctx, out_rel)}\n\n"
         + _code(tests, f"Current {out_rel}")
         + f"\n\n{ANSWER_FILE}"
     )

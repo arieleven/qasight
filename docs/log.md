@@ -320,3 +320,7 @@ New note [Agent Trust Checks - 2026-12-04](Specs%20&%20ADRs/Agent%20Trust%20Chec
 ## 2026-12-04: test-writing pipeline note
 
 Added [Test-Writing Pipeline and Quality Curve - 2026-12-04](Specs%20&%20ADRs/Test-Writing%20Pipeline%20and%20Quality%20Curve%20-%202026-12-04.md), linked from the Specs README and the Agent Context Guide.
+
+## 2026-12-05: mixed models and raise the bar
+
+New note [Mixed Models and Raise the Bar - 2026-12-05](Specs%20&%20ADRs/Mixed%20Models%20and%20Raise%20the%20Bar%20-%202026-12-05.md), linked from the Specs README, the Agent Context Guide and the docs site menu.
