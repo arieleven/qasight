@@ -154,6 +154,7 @@ def _register_commands() -> None:
     from qasight.cli.commands import scorecard as scorecard_mod
     from qasight.cli.commands import server_cmd as server_mod
     from qasight.cli.commands import split as split_mod
+    from qasight.cli.commands import test_bench as test_bench_mod
     from qasight.cli.commands import triage_cmd as triage_mod
     from qasight.cli.commands import try_cmd, ui_cmd
     from qasight.cli.commands import users as users_cmd
@@ -321,6 +322,16 @@ def _register_commands() -> None:
             "the cost and quality curve (no API key with Claude Code).",
             "More: AI",
         ),
+    )
+    _add(
+        test_bench_mod.app,
+        CommandSpec(
+            "test-bench",
+            "Score test writing on outside benchmarks: BugsInPy real bugs (Defects4J method), "
+            "mutmut and coverage, through Inspect AI, on a frozen held-out set.",
+            "More: AI",
+        ),
+        group=True,
     )
     _add(
         export_mod.export,

@@ -1146,6 +1146,41 @@ Quality is the share of held-out planted bugs that the related existing tests pl
 
 Exit codes: `0` written; `1` written, and some tests fail because the code may be wrong (listed under `doubts`, the only part a person needs to read); `2` bad input, no model, or the test file already exists; `3` the model failed part-way (what was written is kept and reported).
 
+
+Each run record also carries `score_version` (runs are only compared within one version) and `written`, the body hash of each test it wrote, which `qasight test-bench kept` reads.
+
+---
+
+## `qasight test-bench`
+
+Scores test writing on outside benchmarks with outside tools, so the headline number isn't our own score. Real bugs from BugsInPy, scored the Defects4J way: tests are written on the fixed code, must pass 5 runs in a row there, and the task counts as detected when one fails on the buggy code. mutmut and coverage.py run beside it, everything runs as an Inspect AI task, and the held-out split is frozen with its looks counted. Design: [Outside Benchmarks for Test Writing](../Specs%20&%20ADRs/Outside%20Benchmarks%20for%20Test%20Writing%20-%202026-12-05.md). Code: `qasight/services/test_writing/bench/`. Needs `pip install 'qasight[bench]'`; BugsInPy also needs git and Docker.
+
+```bash
+qasight test-bench suites                          # shop (3 sample bugs) and bugsinpy (229 by default)
+qasight test-bench check bugsinpy --limit 20       # developer tests, no model: pass on fixed, fail on buggy
+qasight test-bench split bugsinpy                  # the frozen tune and held-out projects
+qasight test-bench run bugsinpy --model haiku --quality review --limit 10
+qasight test-bench run bugsinpy --solver pynguin   # the no-model baseline
+qasight test-bench run bugsinpy --split holdout --model haiku+sonnet   # counted look
+qasight test-bench report bench-results/           # detection with 95% intervals, paired tests
+qasight test-bench kept                            # write-tests tests still in git, by model
+```
+
+| Command or option | Meaning |
+|-------------------|---------|
+| `check SUITE [--id ID] [--limit N] [--all]` | Runs each task's developer test with no model. Tasks that pass join the checked list in `~/.cache/qasight/bench/<suite>-validated.json` (`QASIGHT_BENCH_CACHE`). Exit `1` when none pass |
+| `split SUITE [--freeze] [--dir]` | Shows the frozen split. `--freeze` draws it once, whole projects per side, about 30% held out, and refuses to redraw |
+| `run SUITE --split tune\|holdout` | Default `tune`. `holdout` is logged per score version; after 3 looks it needs `--extra-look` |
+| `--solver qasight\|pynguin\|gold` | Our pipeline (`--quality`, `--model`, `--provider` as in `write-tests`), Pynguin (`--pynguin PATH`), or the developers' tests as the ceiling |
+| `--id`, `--limit`, `--epochs` | Pick tasks (must be in the split), cap them, repeat each one |
+| `--unchecked` | Also run tasks that never passed `check` (not for reporting) |
+| `--no-mutation`, `--no-assess` | Skip mutmut, or skip our overall score |
+| `--out DIR` | Results folder (default `bench-results/`): `rows.jsonl`, `summary.json`, `tests/`, and Inspect logs in `inspect/` (`inspect view --log-dir`) |
+| `report PATH` | Summary of saved rows: per solver, detected with a Wilson 95% interval, mutmut and coverage means, our score as a guide, cost; McNemar's exact test for solvers on the same tasks |
+| `kept` | Tests that `write-tests` wrote and that are still in git-tracked files, as kept, edited or removed, by model |
+| `--json` | Machine-readable output (on by itself for coding agents) |
+
+`QASIGHT_BENCH_DOCKER_ARGS` adds flags to every `docker run` (a proxy, a CA bundle, `--network host`). Exit codes: `0` done; `1` `check` found no valid task; `2` bad input, an edited or missing split, a task outside the split, or the look limit reached.
 ---
 
 ## `qasight server init`

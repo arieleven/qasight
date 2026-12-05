@@ -1,0 +1,18 @@
+{
+  "suite": "shop",
+  "seed": 20261205,
+  "created_at": "2026-12-05T09:41:04+00:00",
+  "tune": [
+    "shop-cart",
+    "shop-money"
+  ],
+  "holdout": [
+    "shop-tax"
+  ],
+  "groups": {
+    "shop-cart": "tune",
+    "shop-money": "tune",
+    "shop-tax": "holdout"
+  },
+  "digest": "300647cacc7c6c2e4a23d59c53285edfd889c67adfe39f2f37230260bc5905c6"
+}

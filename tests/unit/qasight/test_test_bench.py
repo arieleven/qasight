@@ -1,0 +1,327 @@
+"""``qasight test-bench``: outside benchmarks, standard metrics, frozen splits, kept tests."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from qasight.services.test_writing import kept, score_version, standard
+from qasight.services.test_writing.bench import bugsinpy, report, splits
+from qasight.services.test_writing.bench.evaluate import fault_detection, gold_check
+from qasight.services.test_writing.bench.local import ShopSuite
+
+# --- the score's version ------------------------------------------------------
+
+
+def test_scoring_code_matches_its_version():
+    """Changing assess.py, mutation.py or checks.py needs a new SCORE_VERSION.
+
+    If this fails, the scoring changed: bump SCORE_VERSION and add the new
+    fingerprint to KNOWN, so old curve points are never compared with new ones.
+    """
+    assert score_version.KNOWN[score_version.SCORE_VERSION] == score_version.fingerprint()
+
+
+def test_fingerprint_ignores_comments_and_docstrings(tmp_path):
+    folder = Path(score_version.__file__).parent
+    for name in score_version.SCORING_MODULES:
+        text = (folder / name).read_text(encoding="utf-8")
+        (tmp_path / name).write_text("# a new comment\n" + text, encoding="utf-8")
+    assert score_version.fingerprint(tmp_path) == score_version.fingerprint()
+    changed = tmp_path / "changed"
+    changed.mkdir()
+    for name in score_version.SCORING_MODULES:
+        (changed / name).write_text((tmp_path / name).read_text(encoding="utf-8"), encoding="utf-8")
+    (changed / "assess.py").write_text(
+        (changed / "assess.py").read_text(encoding="utf-8") + "\nX = 1\n", encoding="utf-8"
+    )
+    assert score_version.fingerprint(changed) != score_version.fingerprint()
+
+
+def test_stamp_and_same_score():
+    stamp = score_version.stamp()
+    assert stamp["score_version"] == score_version.SCORE_VERSION
+    assert score_version.same_score({"score_version": score_version.SCORE_VERSION})
+    assert not score_version.same_score({"score_version": "2020.1"})
+    assert not score_version.same_score({})
+
+
+# --- frozen splits --------------------------------------------------------------
+
+
+def _tasks(groups: dict[str, int]) -> dict[str, str]:
+    return {f"{g}-{i}": g for g, n in groups.items() for i in range(n)}
+
+
+def test_split_keeps_each_project_on_one_side():
+    tasks = _tasks({"a": 5, "b": 3, "c": 4, "d": 2, "e": 6})
+    made = splits.make("x", tasks)
+    for group in "abcde":
+        sides = {made.side(t) for t, g in tasks.items() if g == group}
+        assert len(sides) == 1
+    assert made.tune and made.holdout
+    assert set(made.tune) | set(made.holdout) == set(tasks)
+    assert len(made.holdout) >= round(0.3 * len(tasks))
+    # The same seed draws the same split.
+    assert splits.make("x", tasks).holdout == made.holdout
+
+
+def test_split_with_one_project_splits_tasks():
+    made = splits.make("x", _tasks({"only": 10}))
+    assert made.tune and made.holdout
+
+
+def test_frozen_split_refuses_edits_and_redraws(tmp_path):
+    made = splits.make("x", _tasks({"a": 2, "b": 2, "c": 2}))
+    splits.save(made, tmp_path)
+    assert splits.load("x", tmp_path).digest == made.digest
+    with pytest.raises(splits.SplitError, match="never redrawn"):
+        splits.save(made, tmp_path)
+    path = splits.manifest_path("x", tmp_path)
+    data = json.loads(path.read_text())
+    data["holdout"].append(data["tune"].pop())
+    path.write_text(json.dumps(data))
+    with pytest.raises(splits.SplitError, match="edited"):
+        splits.load("x", tmp_path)
+    with pytest.raises(splits.SplitError, match="no frozen split"):
+        splits.load("missing", tmp_path)
+
+
+def test_holdout_looks_are_counted_and_capped(tmp_path):
+    for n in range(splits.MAX_LOOKS):
+        assert splits.check_look(tmp_path, "x", "v1", extra=False) == n
+        assert splits.record_look(tmp_path, {"suite": "x", "score_version": "v1"}) == n + 1
+    with pytest.raises(splits.SplitError, match="extra-look"):
+        splits.check_look(tmp_path, "x", "v1", extra=False)
+    assert splits.check_look(tmp_path, "x", "v1", extra=True) == splits.MAX_LOOKS
+    # A new score version starts a new count.
+    assert splits.check_look(tmp_path, "x", "v2", extra=False) == 0
+
+
+def test_shipped_manifests_are_intact():
+    for suite in ("shop", "bugsinpy"):
+        found = splits.load(suite)
+        assert found.tune and found.holdout
+
+
+# --- standard metrics -----------------------------------------------------------
+
+
+def test_coverage_parts_from_a_coverage_summary():
+    parts = standard.coverage_parts(
+        {
+            "num_statements": 20,
+            "covered_lines": 15,
+            "num_branches": 8,
+            "covered_branches": 2,
+            "percent_covered": 60.71,
+        }
+    )
+    assert (parts.lines_pct, parts.branches_pct, parts.percent) == (75.0, 25.0, 60.7)
+    assert standard.coverage_parts({}).lines_pct is None
+
+
+def test_mutation_score_counts_timeouts_as_killed():
+    stats = {"killed": 6, "timeout": 2, "survived": 1, "no_tests": 1, "skipped": 2, "total": 12}
+    assert standard.mutation_score(stats) == 80.0
+    assert standard.mutation_score({"total": 0}) is None
+
+
+def test_mutmut_config_replaces_the_project_section(tmp_path):
+    text = (
+        "[project]\nname = 'x'\n\n[tool.mutmut]\npaths_to_mutate = ['a']\n"
+        "[tool.mutmut.extra]\nk = 1\n\n[tool.pytest.ini_options]\nx = 1\n"
+    )
+    cleaned = standard._without_mutmut_section(text)
+    assert "tool.mutmut" not in cleaned
+    assert "[project]" in cleaned and "[tool.pytest.ini_options]" in cleaned
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "mod.py").write_text("")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_mod.py").write_text("")
+    (tmp_path / "helpers").mkdir()
+    config = standard.mutmut_config(
+        tmp_path, tmp_path / "pkg" / "mod.py", [tmp_path / "tests" / "test_mod.py"]
+    )
+    assert 'source_paths = ["pkg/"]' in config
+    assert 'only_mutate = ["pkg/mod.py"]' in config
+    assert '"helpers/"' in config and '"tests/"' in config
+    assert 'pytest_add_cli_args_test_selection = ["tests/test_mod.py"]' in config
+
+
+def test_mutmut_missing_is_reported_not_invented(tmp_path, monkeypatch):
+    monkeypatch.setattr(standard, "_mutmut_version", lambda _python: None)
+    found = standard.run_mutmut(tmp_path, tmp_path / "m.py", [], python="python")
+    assert found.score is None and "isn't installed" in (found.unavailable or "")
+
+
+# --- BugsInPy data parsing ------------------------------------------------------
+
+
+def test_bugsinpy_parsers(tmp_path):
+    info = bugsinpy.parse_info('python_version="3.7.0"\nbuggy_commit_id="abc"\ntest_file="t.py"')
+    assert info == {"python_version": "3.7.0", "buggy_commit_id": "abc", "test_file": "t.py"}
+    patch = (
+        "diff --git a/pkg/core.py b/pkg/core.py\n--- a/pkg/core.py\n+++ b/pkg/core.py\n"
+        "@@ -1 +1 @@\n-x = 1\n+x = 2\n"
+        "diff --git a/tests/test_core.py b/tests/test_core.py\n+++ b/tests/test_core.py\n+y\n"
+    )
+    assert bugsinpy.patch_files(patch) == {"pkg/core.py": 2}
+    assert bugsinpy.setup_commands("python setup.py install\npip3 install nose\n# c\n") == [
+        "pip3 install nose"
+    ]
+    assert bugsinpy.gold_node_ids(
+        "python -m unittest -q tests.test_black.BlackTestCase.test_x\n"
+        "pytest tests/rules/test_a.py::test_b\n"
+    ) == ["tests/test_black.py::BlackTestCase::test_x", "tests/rules/test_a.py::test_b"]
+    utf16 = tmp_path / "req.txt"
+    utf16.write_bytes("attrs==19.3.0\r\nsix==1.15.0\r\n".encode("utf-16"))
+    assert bugsinpy.read_any(utf16) == "attrs==19.3.0\nsix==1.15.0\n"
+
+
+# --- the Defects4J protocol on the shop suite ----------------------------------
+
+
+@pytest.fixture
+def shop_task():
+    suite = ShopSuite()
+    task = next(t for t in suite.tasks() if t.id == "shop-tax")
+    return suite, task
+
+
+def test_gold_check_passes_on_the_shop_bugs(shop_task):
+    suite, task = shop_task
+    with suite.prepare(task) as ws, ws.runner() as runner:
+        found = gold_check(ws, runner)
+        assert not any(p.exists() for p in ws.gold_tests)
+    assert found["ok"] and found["detected"]
+
+
+def test_weak_tests_do_not_detect_the_fault(shop_task):
+    suite, task = shop_task
+    with suite.prepare(task) as ws, ws.runner() as runner:
+        weak = ws.root / "tests" / "test_weak.py"
+        weak.write_text(
+            "from shop.tax import is_exempt\n\n"
+            "def test_food_is_exempt():\n    assert is_exempt('NY', 'food', 500)\n"
+            "def test_fails_on_fixed():\n    assert False\n"
+        )
+        found = fault_detection(ws, runner, [weak], stable_runs=2)
+    assert not found.detected
+    assert found.stable_tests == 1
+    assert found.failing_on_fixed == ["tests/test_weak.py::test_fails_on_fixed"]
+
+
+# --- report -------------------------------------------------------------------
+
+
+def test_wilson_and_mcnemar():
+    assert report.wilson(0, 0) is None
+    low, high = report.wilson(8, 10)
+    assert 44 < low < 50 and 94 < high < 97
+    assert report.wilson(10, 10)[1] == 100.0
+    assert report.mcnemar_exact(0, 0) == 1.0
+    assert report.mcnemar_exact(0, 6) == pytest.approx(0.0312, abs=1e-3)
+
+
+def test_summarize_pairs_solvers_on_shared_tasks():
+    rows = [
+        {"solver": "a", "task": "t1", "epoch": 1, "detected": True},
+        {"solver": "a", "task": "t2", "epoch": 1, "detected": True, "cost_usd": 0.5},
+        {"solver": "b", "task": "t1", "epoch": 1, "detected": False, "error": "broke"},
+        {
+            "solver": "b",
+            "task": "t2",
+            "epoch": 1,
+            "detected": True,
+            "standard": {"mutation": {"score": 40.0}, "coverage": {"lines_pct": 80.0}},
+        },
+    ]
+    summary = report.summarize(rows)
+    a, b = summary["solvers"]
+    assert (a["detected"], a["tasks"], a["cost_usd"]) == (2, 2, 0.5)
+    assert (b["detected"], b["errors"], b["mutation_mean"]) == (1, 1, 40.0)
+    assert summary["pairs"] == [
+        {"a": "a", "b": "b", "tasks": 2, "only_a": 1, "only_b": 0, "p_value": 1.0}
+    ]
+    assert "real faults detected 2/2" in report.text(summary)
+
+
+# --- kept tests -----------------------------------------------------------------
+
+
+def test_kept_tracks_kept_edited_and_removed(tmp_path):
+    source = (
+        "def test_a():\n    assert 1\n\ndef test_b():\n    assert 2\n\n"
+        "class TestC:\n    def test_d(self):\n        assert 3\n\ndef helper():\n    pass\n"
+    )
+    written = kept.fingerprints(source)
+    assert set(written) == {"test_a", "test_b", "TestC::test_d"}
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    out = tmp_path / "tests" / "test_x.py"
+    out.parent.mkdir()
+    out.write_text(source.replace("assert 2", "assert 2 == 2").replace("def test_a", "def gone"))
+    record = {
+        "id": "r1",
+        "target": "x.py",
+        "out": "tests/test_x.py",
+        "model": "haiku",
+        "written": written,
+    }
+    found = kept.check([record], tmp_path)
+    assert found["committed_runs"] == 0  # not in git yet: not accepted
+    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
+    found = kept.check([record, {"id": "old"}], tmp_path)
+    detail = found["details"][0]
+    assert (detail["kept"], detail["edited"], detail["removed"]) == (1, 1, 1)
+    assert found["kept_pct"] == pytest.approx(66.7)
+    assert found["by_model"]["haiku"]["kept"] == 2
+
+
+# --- through Inspect AI and the CLI --------------------------------------------
+
+
+def test_inspect_run_scores_the_gold_tests(shop_task, tmp_path):
+    pytest.importorskip("inspect_ai")
+    from qasight.services.test_writing.bench import inspect_task
+    from qasight.services.test_writing.bench.solve import SolveOptions
+
+    suite, task = shop_task
+    rows = inspect_task.run(
+        suite,
+        [task],
+        SolveOptions(solver="gold", mutation=False, assess=False),
+        split="holdout",
+        log_dir=tmp_path / "logs",
+    )
+    assert len(rows) == 1
+    assert rows[0]["detected"] is True and rows[0]["split"] == "holdout"
+    assert rows[0]["standard"]["coverage"]["lines_pct"] is not None
+    assert list((tmp_path / "logs").glob("*.eval"))
+
+
+def test_cli_suites_split_and_check(tmp_path, monkeypatch):
+    from qasight.cli.app import app
+
+    monkeypatch.setenv("QASIGHT_BENCH_CACHE", str(tmp_path))
+    runner = CliRunner()
+    listed = runner.invoke(app, ["test-bench", "suites", "--json"])
+    assert listed.exit_code == 0, listed.output
+    assert {r["name"] for r in json.loads(listed.output)} == {"shop", "bugsinpy"}
+    shown = runner.invoke(app, ["test-bench", "split", "shop", "--json"])
+    assert shown.exit_code == 0, shown.output
+    assert json.loads(shown.output)["holdout_validated"] == 0
+    checked = runner.invoke(app, ["test-bench", "check", "shop", "--id", "shop-money", "--json"])
+    assert checked.exit_code == 0, checked.output
+    assert json.loads(checked.stdout)["ok"] == 1
+    assert json.loads((tmp_path / "shop-validated.json").read_text())["shop-money"]["ok"]
+    refused = runner.invoke(
+        app,
+        ["test-bench", "run", "shop", "--split", "tune", "--id", "shop-tax", "--solver", "gold"],
+    )
+    assert refused.exit_code == 2
+    assert "not in the tune split" in refused.output

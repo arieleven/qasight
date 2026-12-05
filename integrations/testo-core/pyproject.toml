@@ -39,6 +39,7 @@ otel = ["qasight[otel]==1.8.0"]
 export = ["qasight[export]==1.8.0"]
 mcp = ["qasight[mcp]==1.8.0"]
 docs = ["qasight[docs]==1.8.0"]
+bench = ["qasight[bench]==1.8.0"]
 dev = ["qasight[dev]==1.8.0"]
 
 [project.urls]

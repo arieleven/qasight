@@ -133,6 +133,11 @@ mcp = [
 docs = [
     "mkdocs-material>=9.7.7,<10",
 ]
+# qasight test-bench: outside benchmarks through Inspect AI, scored with mutmut.
+bench = [
+    "inspect-ai>=0.3.295",
+    "mutmut>=3.10.0",
+]
 dev = [
     "import-linter>=2.0",
     "pytest>=9.0.0",
@@ -148,7 +153,7 @@ dev = [
     "pre-commit>=4.0.0",
     # The dev profile installs every extra so the test suite covers the full
     # surface area without needing per-test installs.
-    "qasight[api,bdd,db,metrics,otel,export]",
+    "qasight[api,bdd,db,metrics,otel,export,bench]",
 ]
 
 [project.urls]
