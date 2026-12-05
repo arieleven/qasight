@@ -36,7 +36,7 @@ def is_exempt(region: str, category: str, unit_cents: int) -> bool:
     if category not in EXEMPT.get(region, frozenset()):
         return False
     if region == "NY" and category == "clothing":
-        return unit_cents <= NY_CLOTHING_LIMIT
+        return unit_cents < NY_CLOTHING_LIMIT
     return True
 
 

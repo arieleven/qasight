@@ -4907,6 +4907,8 @@ export interface components {
             level: string;
             /** Model */
             model: string;
+            /** Overall */
+            overall: number | null;
             /** Quality */
             quality: number;
             /** Tokens */
@@ -4922,8 +4924,15 @@ export interface components {
              * @enum {string}
              */
             by: "cost" | "tokens";
+            cheaper: components["schemas"]["WriteTestsBestPoint"] | null;
             cheapest: components["schemas"]["WriteTestsBestPoint"];
             dearest: components["schemas"]["WriteTestsBestPoint"] | null;
+            /**
+             * Metric
+             * @default quality
+             * @enum {string}
+             */
+            metric: "overall" | "quality";
             /** Times */
             times: number | null;
             /** Top Quality */
@@ -4969,6 +4978,8 @@ export interface components {
             cost_usd: number | null;
             /** Level */
             level: string | null;
+            /** Overall */
+            overall: number | null;
             /** Quality */
             quality: number;
             /** Tokens */
@@ -4998,6 +5009,8 @@ export interface components {
             models: components["schemas"]["WriteTestsModelCurve"][];
             /** Runs */
             runs: number;
+            /** Score Parts */
+            score_parts: components["schemas"]["WriteTestsScorePart"][];
             /** Selected */
             selected: string;
             /** Selected From */
@@ -5036,10 +5049,16 @@ export interface components {
         };
         /** WriteTestsLevelPoint */
         WriteTestsLevelPoint: {
+            /** Components */
+            components: {
+                [key: string]: number;
+            } | null;
             /** Cost Usd */
             cost_usd: number | null;
             /** Name */
             name: string;
+            /** Overall */
+            overall: number | null;
             /** Quality */
             quality: number | null;
             /** Runs */
@@ -5073,6 +5092,18 @@ export interface components {
             model: string;
             /** Runs */
             runs: number;
+        };
+        /**
+         * WriteTestsScorePart
+         * @description One part of the overall test score and its weight.
+         */
+        WriteTestsScorePart: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Weight */
+            weight: number;
         };
         /** WriteTestsStepDefinition */
         WriteTestsStepDefinition: {

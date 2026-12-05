@@ -102,6 +102,24 @@ def _level_line(level: dict[str, Any], selected: str | None, indent: str = "  ")
     )
 
 
+def _best_lines(best: dict[str, Any]) -> list[str]:
+    metric = best.get("metric") or "quality"
+    noun = "overall score" if metric == "overall" else "quality"
+
+    def price(p: dict[str, Any]) -> str:
+        return f"${p['cost_usd']:.2f}" if best["by"] == "cost" else f"{p['tokens']:,} tokens"
+
+    def show(p: dict[str, Any]) -> str:
+        return f"{p['model']} {p['level']} ({noun} {p.get(metric)}, {price(p)})"
+
+    lines = [f"Best value: {show(best['cheapest'])} is the cheapest way to the top {noun}."]
+    if best.get("dearest"):
+        lines.append(f"  The dearest at that {noun}: {show(best['dearest'])}, {best['times']}x.")
+    if best.get("cheaper"):
+        lines.append(f"  At half the price or less: {show(best['cheaper'])}.")
+    return lines
+
+
 def _curve_text(data: dict[str, Any]) -> str:
     from qasight.services.test_writing.store import predicted
 
@@ -128,23 +146,93 @@ def _curve_text(data: dict[str, Any]) -> str:
             lines.append(f"  {curve['model']}{mark}")
             lines += [_level_line(level, None, "    ") for level in curve["levels"]]
     best = data.get("best")
-    if best and best.get("dearest") and len(models) > 1:
-        cheap, dear = best["cheapest"], best["dearest"]
-
-        def price(p: dict[str, Any]) -> str:
-            if best["by"] == "cost":
-                return f"${p['cost_usd']:.2f}"
-            return f"{p['tokens']:,} tokens"
-
-        lines.append(
-            f"Best value: {cheap['model']} {cheap['level']} reaches {cheap['quality']} for "
-            f"{price(cheap)}; {dear['model']} {dear['level']} gets {dear['quality']} for "
-            f"{price(dear)} ({best['times']}x the {'price' if best['by'] == 'cost' else 'tokens'})."
-        )
+    if best and len(models) > 1:
+        lines += _best_lines(best)
     picked_model = data.get("selected_model") or "the provider's own"
     lines.append(
         f"Default level: {data['selected']} ({data['selected_from']}); model: {picked_model}."
     )
+    return "\n".join(lines)
+
+
+def _assess_only(
+    target: str, test_file: str, fixed: str | None, tests: list[str], python: str | None
+) -> dict[str, Any]:
+    from qasight.project_root import find_project_root
+    from qasight.services.test_writing.assess import Assessor
+    from qasight.services.test_writing.context import find_related_tests, load_target
+    from qasight.services.test_writing.mutation import (
+        make_hard_mutants,
+        make_mutants,
+        make_unseen_mutants,
+        restore_leftover,
+    )
+    from qasight.services.test_writing.runner import Runner
+
+    root = find_project_root(Path.cwd())
+    found = load_target(root, target)
+    restore_leftover(found.path)
+    out = (root / test_file).resolve()
+    if not out.is_file():
+        raise ValueError(f"{test_file}: no such file")
+    related = (
+        [(root / t).resolve() for t in tests] if tests else find_related_tests(found, exclude=out)
+    )
+    first = make_mutants(found.source, salt=found.rel)
+    hard = make_hard_mutants(found.source, salt=found.rel, avoid=[m.source for m in first])
+    unseen = make_unseen_mutants(found.source, avoid=[m.source for m in [*first, *hard]])
+    fixed_source = None
+    if fixed:
+        path = Path(fixed) if Path(fixed).is_absolute() else root / fixed
+        fixed_source = path.read_text(encoding="utf-8")
+    from qasight.services.test_writing import checks
+
+    doubts: list[str] = []
+    with Runner(root, python=python) as runner:
+        runner.volatile.update({found.path, out})
+        run = runner.run([out])
+        doubts = sorted({o.name for o in run.failing() if not o.nodeid.startswith("<collect>")})
+        doubts += [d.test for d in checks.doubts(out.read_text(encoding="utf-8"))]
+
+        def progress(message: str) -> None:
+            print(f"[write-tests] {message}", file=sys.stderr, flush=True)  # noqa: T201
+
+        result = Assessor(
+            target_path=found.path,
+            target_source=found.source,
+            test_file=out,
+            related=related,
+            runner=runner,
+            progress=progress,
+        ).assess(
+            held=[m for m in first if m.held_out],
+            hard_held=[m for m in hard if m.held_out],
+            unseen=unseen,
+            fixed_source=fixed_source,
+            doubts=sorted(set(doubts)),
+        )
+    return {"target": found.rel, "tests": test_file, **result.to_dict()}
+
+
+def _assessment_text(data: dict[str, Any]) -> str:
+    from qasight.services.test_writing.assess import TITLES, WEIGHTS
+
+    lines = [
+        f"Overall {data['overall']} for {data.get('tests') or 'the tests'} ({data['target']}):"
+    ]
+    for key, weight in WEIGHTS.items():
+        value = data["components"].get(key)
+        shown = "not measured" if value is None else f"{value:>5}"
+        lines.append(f"  {TITLES[key]:<31} {shown}   (weight {weight})")
+    details = data.get("details") or {}
+    code = details.get("code") or {}
+    for check, failed in (code.get("issues") or {}).items():
+        lines.append(f"  test code, {check.replace('_', ' ')}: {', '.join(failed[:6])}")
+    for name, lost in ((details.get("refactor") or {}).get("broke") or {}).items():
+        lines.append(f"  breaks when {name}: {', '.join(lost[:6])}")
+    locked = (details.get("lock_in") or {}).get("locked_in")
+    if locked:
+        lines.append(f"  cements the real bug: {', '.join(locked[:6])}")
     return "\n".join(lines)
 
 
@@ -178,6 +266,9 @@ def _result_text(result: dict[str, Any]) -> str:
             f"result (score without this check: {result.get('quality_raw')}):"
         )
         lines += [f"  {e['change'].lstrip('- ')}: {e['reason']}" for e in result["equivalent"]]
+    if result.get("assessment"):
+        lines.append(_assessment_text({**result["assessment"], "target": result["target"],
+                                       "tests": result["out"]}))  # fmt: skip
     cost = f" (about ${result['cost_usd']:.2f} at API prices)" if result.get("cost_usd") else ""
     lines.append(f"Tokens {result['tokens']['total']:,} in {result['calls']} model call(s){cost}.")
     by_model = result.get("by_model") or {}
@@ -283,6 +374,22 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         "--no-stop-early",
         help="Run every planted-bug step even when no planted bug is left to catch.",
     ),
+    fixed: str = typer.Option(
+        None,
+        "--fixed",
+        help="The code's fixed version, when the file carries a known real bug: scores whether "
+        "the tests cement it and how many doubts are real.",
+    ),
+    assess_file: str = typer.Option(
+        None,
+        "--assess",
+        help="Score an existing test file for FILE on every part of the overall score; no model.",
+    ),
+    no_assess: bool = typer.Option(
+        False,
+        "--no-assess",
+        help="Skip the whole-suite assessment (refactors, unseen bugs, FIRST, test code).",
+    ),
     no_judge: bool = typer.Option(
         False,
         "--no-judge",
@@ -311,6 +418,20 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
                     typer.echo(f"  skipped {problem}", err=True)
         data = store.curve(target=target, model=model)
         typer.echo(json.dumps(data, indent=2) if as_json else _curve_text(data))
+        return
+
+    if assess_file:
+        if not target:
+            raise _fail(
+                "Name the code the tests are for: qasight write-tests --assess TESTS FILE",
+                EngineExitCode.INVALID_INPUT,
+                as_json,
+            )
+        try:
+            data = _assess_only(target, assess_file, fixed, tests or [], python)
+        except (ValueError, OSError) as exc:
+            raise _fail(str(exc), EngineExitCode.INVALID_INPUT, as_json) from None
+        typer.echo(json.dumps(data, indent=2) if as_json else _assessment_text(data))
         return
 
     if quality is None and steps is None:
@@ -371,6 +492,8 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         judge=not no_judge,
         rounds=rounds,
         stop_early=not no_stop_early,
+        assess=not no_assess,
+        fixed=fixed,
     )
 
     def progress(message: str) -> None:

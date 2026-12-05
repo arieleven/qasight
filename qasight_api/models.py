@@ -1634,6 +1634,7 @@ class WriteTestsCurvePoint(ApiModel):
     after: str | None = None
     level: str | None = None
     cost_usd: float | None = None
+    overall: float | None = None
 
 
 class WriteTestsCurveLine(ApiModel):
@@ -1656,6 +1657,10 @@ class WriteTestsLevelPoint(ApiModel):
     tokens: int
     quality: float | None = None
     cost_usd: float | None = None
+    # The whole-suite score (bugs caught on both bars, unseen bugs, refactors, FIRST,
+    # test code, lean, lock-in and doubts), and its parts, when every run was assessed.
+    overall: float | None = None
+    components: dict[str, float] | None = None
 
 
 class WriteTestsFit(ApiModel):
@@ -1680,6 +1685,14 @@ class WriteTestsStepDefinition(ApiModel):
     calls_model: bool
 
 
+class WriteTestsScorePart(ApiModel):
+    """One part of the overall test score and its weight."""
+
+    id: str
+    title: str
+    weight: int
+
+
 class WriteTestsModelCurve(ApiModel):
     """One model's own curve: its baseline, level medians and fit."""
 
@@ -1694,6 +1707,7 @@ class WriteTestsBestPoint(ApiModel):
     model: str
     level: str
     quality: float
+    overall: float | None = None
     tokens: int
     cost_usd: float | None = None
 
@@ -1702,10 +1716,13 @@ class WriteTestsBestValue(ApiModel):
     """The cheapest model and level reaching the top quality, and the dearest one there."""
 
     by: Literal["cost", "tokens"]
+    metric: Literal["overall", "quality"] = "quality"
     top_quality: float
     cheapest: WriteTestsBestPoint
     dearest: WriteTestsBestPoint | None = None
     times: float | None = None
+    # The best point costing at most half of the cheapest top one.
+    cheaper: WriteTestsBestPoint | None = None
 
 
 class WriteTestsCurveResponse(ApiModel):
@@ -1730,6 +1747,7 @@ class WriteTestsCurveResponse(ApiModel):
     selected_model: str | None = None
     level_definitions: list[WriteTestsLevelDefinition]
     step_definitions: list[WriteTestsStepDefinition]
+    score_parts: list[WriteTestsScorePart] = Field(default_factory=list)
 
 
 class WriteTestsLevelRequest(ApiModel):

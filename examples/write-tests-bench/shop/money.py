@@ -38,7 +38,7 @@ def share(cents: int, parts: int) -> list[int]:
     if parts < 1:
         raise ValueError("parts must be at least 1")
     base, extra = divmod(cents, parts)
-    return [base + 1 if i < extra else base for i in range(parts)]
+    return [base + 1 if i >= parts - extra else base for i in range(parts)]
 
 
 def percent_of(cents: int, percent: Decimal | int | str) -> int:

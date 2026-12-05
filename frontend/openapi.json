@@ -9591,6 +9591,17 @@
             "title": "Model",
             "type": "string"
           },
+          "overall": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overall"
+          },
           "quality": {
             "title": "Quality",
             "type": "number"
@@ -9604,6 +9615,7 @@
           "model",
           "level",
           "quality",
+          "overall",
           "tokens",
           "cost_usd"
         ],
@@ -9621,6 +9633,16 @@
             "title": "By",
             "type": "string"
           },
+          "cheaper": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WriteTestsBestPoint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cheapest": {
             "$ref": "#/components/schemas/WriteTestsBestPoint"
           },
@@ -9633,6 +9655,15 @@
                 "type": "null"
               }
             ]
+          },
+          "metric": {
+            "default": "quality",
+            "enum": [
+              "overall",
+              "quality"
+            ],
+            "title": "Metric",
+            "type": "string"
           },
           "times": {
             "anyOf": [
@@ -9652,10 +9683,12 @@
         },
         "required": [
           "by",
+          "metric",
           "top_quality",
           "cheapest",
           "dearest",
-          "times"
+          "times",
+          "cheaper"
         ],
         "title": "WriteTestsBestValue",
         "type": "object"
@@ -9801,6 +9834,17 @@
             ],
             "title": "Level"
           },
+          "overall": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overall"
+          },
           "quality": {
             "title": "Quality",
             "type": "number"
@@ -9815,7 +9859,8 @@
           "quality",
           "after",
           "level",
-          "cost_usd"
+          "cost_usd",
+          "overall"
         ],
         "title": "WriteTestsCurvePoint",
         "type": "object"
@@ -9897,6 +9942,13 @@
             "title": "Runs",
             "type": "integer"
           },
+          "score_parts": {
+            "items": {
+              "$ref": "#/components/schemas/WriteTestsScorePart"
+            },
+            "title": "Score Parts",
+            "type": "array"
+          },
           "selected": {
             "title": "Selected",
             "type": "string"
@@ -9957,7 +10009,8 @@
           "selected_from",
           "selected_model",
           "level_definitions",
-          "step_definitions"
+          "step_definitions",
+          "score_parts"
         ],
         "title": "WriteTestsCurveResponse",
         "type": "object"
@@ -10019,6 +10072,20 @@
       },
       "WriteTestsLevelPoint": {
         "properties": {
+          "components": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Components"
+          },
           "cost_usd": {
             "anyOf": [
               {
@@ -10033,6 +10100,17 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "overall": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overall"
           },
           "quality": {
             "anyOf": [
@@ -10064,7 +10142,9 @@
           "runs",
           "tokens",
           "quality",
-          "cost_usd"
+          "cost_usd",
+          "overall",
+          "components"
         ],
         "title": "WriteTestsLevelPoint",
         "type": "object"
@@ -10151,6 +10231,30 @@
           "fit"
         ],
         "title": "WriteTestsModelCurve",
+        "type": "object"
+      },
+      "WriteTestsScorePart": {
+        "description": "One part of the overall test score and its weight.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "weight"
+        ],
+        "title": "WriteTestsScorePart",
         "type": "object"
       },
       "WriteTestsStepDefinition": {

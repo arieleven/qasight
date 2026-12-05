@@ -412,6 +412,135 @@ def make_hard_mutants(
     ]
 
 
+# --- bugs the loop never sees -------------------------------------------------
+
+UNSEEN_INDEX_OFFSET = 200_000
+_EXCEPTION_SWAPS = {
+    "ValueError": "TypeError",
+    "TypeError": "ValueError",
+    "KeyError": "LookupError",
+    "IndexError": "LookupError",
+}
+
+
+def _unseen_sites(
+    tree: ast.AST, source_lines: list[str]
+) -> list[tuple[int, str, str, Callable[[ast.AST], ast.AST | None]]]:
+    """Kinds of change no step ever shows a model: swapped arguments, the wrong exception,
+    a ``range`` off by one, a dropped ``.get`` default, the two sides of a comparison
+    swapped. Scoring against them tells understanding from learning what planted bugs
+    look like."""
+    sites: list[tuple[int, str, str, Callable[[ast.AST], ast.AST | None]]] = []
+    for index, node in enumerate(ast.walk(tree)):
+        line = getattr(node, "lineno", 0)
+        if line and _skip_line(source_lines, line):
+            continue
+        if isinstance(node, ast.Call):
+            name = _call_name(node)
+            positional = [a for a in node.args if not isinstance(a, ast.Starred)]
+            if (
+                len(positional) == len(node.args) >= 2
+                and name
+                not in {"isinstance", "issubclass", "getattr", "setattr", "range", "max", "min"}
+                and ast.dump(node.args[0]) != ast.dump(node.args[1])
+            ):
+
+                def swap_args(n: ast.AST) -> None:
+                    args = n.args  # type: ignore[attr-defined]
+                    args[0], args[1] = args[1], args[0]
+
+                sites.append(
+                    (
+                        index,
+                        "arguments",
+                        f"line {line}: {name}() first two arguments swapped",
+                        swap_args,
+                    )
+                )
+            if name == "range" and 1 <= len(node.args) <= 2:
+                which = len(node.args) - 1
+
+                def shorter(n: ast.AST, i: int = which) -> None:
+                    args = n.args  # type: ignore[attr-defined]
+                    args[i] = ast.BinOp(left=args[i], op=ast.Sub(), right=ast.Constant(1))
+
+                sites.append(
+                    (index, "off-by-one", f"line {line}: range() stops one early", shorter)
+                )
+            if (
+                name == "get"
+                and isinstance(node.func, ast.Attribute)
+                and len(node.args) == 2
+                and not node.keywords
+            ):
+
+                def no_default(n: ast.AST) -> None:
+                    n.args = n.args[:1]  # type: ignore[attr-defined]
+
+                sites.append(
+                    (index, "default", f"line {line}: .get() loses its default", no_default)
+                )
+        elif isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call):
+            exc_name = _call_name(node.exc)
+            other = _EXCEPTION_SWAPS.get(exc_name, "RuntimeError" if exc_name else "")
+            if other and other != exc_name and isinstance(node.exc.func, ast.Name):
+
+                def wrong_exception(n: ast.AST, o: str = other) -> None:
+                    n.exc.func = ast.Name(id=o, ctx=ast.Load())  # type: ignore[attr-defined]
+
+                sites.append(
+                    (
+                        index,
+                        "exception",
+                        f"line {line}: raise {exc_name} -> {other}",
+                        wrong_exception,
+                    )
+                )
+        elif (
+            isinstance(node, ast.Compare)
+            and len(node.ops) == 1
+            and type(node.ops[0]) in (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
+        ):
+
+            def flip(n: ast.AST) -> None:
+                n.left, n.comparators[0] = n.comparators[0], n.left  # type: ignore[attr-defined]
+
+            sites.append((index, "operands", f"line {line}: comparison sides swapped", flip))
+    return sites
+
+
+def make_unseen_mutants(
+    source: str, *, max_mutants: int = DEFAULT_MAX_MUTANTS, avoid: Iterable[str] = ()
+) -> list[Mutant]:
+    """Tier 3: changes of kinds the pipeline never plants or shows; every one is held out."""
+    tree = ast.parse(source)
+    sites = _unseen_sites(tree, source.splitlines())
+    rng = random.Random(hashlib.sha256(("unseen\n" + source).encode()).hexdigest())  # noqa: S311
+    if len(sites) > max_mutants:
+        sites = sorted(rng.sample(sites, max_mutants), key=lambda s: s[0])
+    seen = set(avoid) | {ast.unparse(tree)}
+    found: list[Mutant] = []
+    for index, kind, description, apply in sites:
+        fresh = copy.deepcopy(tree)
+        for walk_index, node in enumerate(ast.walk(fresh)):
+            if walk_index == index:
+                apply(node)
+                break
+        try:
+            mutated = ast.unparse(ast.fix_missing_locations(fresh))
+            compile(mutated, "<mutant>", "exec")
+        except (SyntaxError, ValueError, TypeError):
+            continue
+        if mutated in seen:
+            continue
+        seen.add(mutated)
+        line = int(description.split(":")[0].removeprefix("line ") or 0)
+        found.append(
+            Mutant(UNSEEN_INDEX_OFFSET + index, line, kind, description, mutated, True, tier=3)
+        )
+    return found
+
+
 def restore_leftover(path: Path) -> bool:
     """Put back the original if an earlier run died with a mutant in place."""
     backup = path.with_name(path.name + BACKUP_SUFFIX)

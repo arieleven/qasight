@@ -408,6 +408,8 @@ def test_curve_medians_and_fit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         "tokens": 11_000,
         "quality": 62.0,
         "cost_usd": None,
+        "overall": None,
+        "components": None,
     }
     assert by_name["bug-hunt"]["quality"] == 84.0
     # The imported run's last point counts under its own level label.
@@ -716,3 +718,169 @@ def test_split_mix() -> None:
 
     assert split_mix("haiku+sonnet") == ("haiku", "sonnet")
     assert split_mix("opus") == ("opus", None) and split_mix(None) == (None, None)
+
+
+# --- the whole-suite assessment ------------------------------------------------
+
+PRIVATE_SOURCE = '''"""Prices."""
+
+_RATE = 2
+
+
+def _scale(value, factor):
+    return value * factor
+
+
+def price(value):
+    """Double the value."""
+    return _scale(value, factor=_RATE)
+
+
+def label(value):
+    """'$' and the price."""
+    return f"${price(value)}"
+'''
+
+
+def test_refactors_keep_behaviour_and_rename_privates() -> None:
+    from qasight.services.test_writing.assess import refactors
+
+    found = dict(refactors(PRIVATE_SOURCE))
+    assert set(found) == {
+        "reformatted",
+        "functions reordered",
+        "private names renamed",
+        "private parameters renamed",
+    }
+    assert (
+        "_scale_v2" in found["private names renamed"]
+        and "_RATE_v2" in found["private names renamed"]
+    )
+    assert "factor_v2=" in found["private parameters renamed"]
+    for text in found.values():
+        scope: dict[str, object] = {}
+        exec(compile(text, "<refactor>", "exec"), scope)  # noqa: S102 - our own source
+        assert scope["price"](3) == 6 and scope["label"](1) == "$2"  # type: ignore[operator]
+
+
+def test_code_checks_name_each_problem() -> None:
+    from qasight.services.test_writing.assess import code_checks
+
+    source = """import time
+from shop.cart import line_total
+
+
+def test_line_total_multiplies_price_by_quantity():
+    assert line_total(2.0, 3) == 6.0
+
+
+def test_x():
+    for q in (1, 2):
+        assert line_total(1.0, q)
+
+
+def test_sleeps_before_checking_the_total():
+    time.sleep(0.01)
+    assert line_total(1.0, 1) is not None
+
+
+def test_one_is_one_dollar_for_one_unit():
+    assert line_total(1.0, 1) == 1.0
+
+
+def test_two_is_two_dollars_for_one_unit():
+    assert line_total(2.0, 1) == 2.0
+"""
+    result = code_checks(source)
+    issues = result["issues"]
+    assert issues["no_logic"] == ["test_x"]
+    assert issues["says_what_it_checks"] == ["test_x"]
+    assert issues["no_io_or_clock"] == ["test_sleeps_before_checking_the_total"]
+    assert issues["real_assertions"] == ["test_sleeps_before_checking_the_total"]
+    # Three tests that differ only in their values: one parametrized test.
+    assert issues["no_copy_paste"] == [
+        "test_line_total_multiplies_price_by_quantity",
+        "test_one_is_one_dollar_for_one_unit",
+        "test_two_is_two_dollars_for_one_unit",
+    ]
+    assert 0 < result["score"] < 100
+
+
+def test_overall_scales_up_the_measured_parts() -> None:
+    from qasight.services.test_writing.assess import WEIGHTS, overall
+
+    assert sum(WEIGHTS.values()) == 100
+    assert overall({"strength": 100.0, "code": 50.0, "lock_in": None}) == pytest.approx(87.5)
+    assert overall({"lock_in": None}) is None
+
+
+def test_unseen_mutants_are_new_kinds_and_all_held_out() -> None:
+    from qasight.services.test_writing.mutation import make_unseen_mutants
+
+    source = 'def f(a, b, d):\n    if a < b:\n        raise ValueError("no")\n    return d.get("k", 0) + sum(range(a))\n'
+    unseen = make_unseen_mutants(source)
+    kinds = {m.kind for m in unseen}
+    assert {"exception", "default", "off-by-one", "operands"} <= kinds
+    assert all(m.tier == 3 and m.held_out for m in unseen)
+
+
+def test_assessment_scores_a_written_file_and_a_cemented_bug(project: Path) -> None:
+    from qasight.services.test_writing.assess import Assessor
+    from qasight.services.test_writing.mutation import make_hard_mutants, make_unseen_mutants
+
+    out = project / "tests" / "test_cart_written.py"
+    out.write_text(FIXED)
+    target = project / "shop" / "cart.py"
+    first = make_mutants(CART, salt="shop/cart.py")
+    hard = make_hard_mutants(CART, salt="shop/cart.py", avoid=[m.source for m in first])
+    unseen = make_unseen_mutants(CART, avoid=[m.source for m in [*first, *hard]])
+    # The "fixed" code ships free shipping from 50: FIXED's tests assert 100, so they cement it.
+    fixed = CART.replace("total >= 100", "total >= 50")
+    with Runner(project) as runner:
+        runner.volatile.update({target, out})
+        result = Assessor(
+            target_path=target, target_source=CART, test_file=out, related=[], runner=runner
+        ).assess(
+            held=[m for m in first if m.held_out],
+            hard_held=[m for m in hard if m.held_out],
+            unseen=unseen,
+            fixed_source=fixed,
+        )
+    parts = result.components
+    assert parts["strength"] is not None and parts["code"] is not None
+    assert parts["refactor"] == 100.0 and parts["first"] is not None
+    assert parts["lock_in"] == 0.0
+    assert set(result.details["lock_in"]["locked_in"]) == {"test_free_shipping_wrong"}
+    assert result.overall is not None and 0 < result.overall < 100
+    assert target.read_text() == CART
+
+
+def test_best_value_ranks_on_overall_and_names_a_cheaper_choice() -> None:
+    def lv(name: str, quality: float, overall: float, cost: float) -> dict[str, object]:
+        return {"name": name, "standard": True, "runs": 1, "tokens": 1000, "quality": quality,
+                "cost_usd": cost, "overall": overall}  # fmt: skip
+
+    models = [
+        {"model": "haiku", "levels": [lv("raise-bar", 100.0, 80.0, 0.1)]},
+        {"model": "sonnet", "levels": [lv("raise-bar", 100.0, 90.8, 1.0)]},
+        {"model": "opus", "levels": [lv("raise-bar", 100.0, 92.3, 4.3)]},
+    ]
+    best = store.best_value(models)
+    assert best is not None and best["metric"] == "overall"
+    assert best["cheapest"]["model"] == "opus" and best["dearest"] is None
+    assert best["cheaper"]["model"] == "sonnet"
+
+
+def test_cli_assess_scores_without_a_model(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from qasight.cli.app import app
+
+    (project / "tests" / "test_cart_written.py").write_text(FIXED)
+    monkeypatch.chdir(project)
+    result = CliRunner().invoke(
+        app,
+        ["write-tests", "shop/cart.py", "--assess", "tests/test_cart_written.py", "--json"],
+    )
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output[result.output.index("{") :])
+    assert data["target"] == "shop/cart.py" and data["overall"] is not None
+    assert set(data["components"]) >= {"strength", "unseen", "refactor", "first", "code", "lean"}
