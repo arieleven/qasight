@@ -53,6 +53,7 @@ from .context import (
     pick_examples,
     public_names,
 )
+from .kept import fingerprints
 from .levels import LEVEL_ENDS
 from .mutation import (
     DEFAULT_MAX_MUTANTS,
@@ -65,6 +66,7 @@ from .mutation import (
     restore_leftover,
 )
 from .runner import PASSING, Runner, RunResult
+from .score_version import stamp
 
 MAX_OUTPUT_TOKENS = 16_000
 REPAIR_ROUNDS = 2
@@ -210,6 +212,8 @@ class Result:
     quality_hard: float | None = None
     bar: list[dict[str, Any]] = field(default_factory=list)
     assessment: dict[str, Any] | None = None
+    # Each written test's body hash, for the kept signal (see :mod:`.kept`).
+    written: dict[str, str] = field(default_factory=dict)
 
     @property
     def label(self) -> str:
@@ -259,6 +263,8 @@ class Result:
             "bar": self.bar,
             "overall": self.assessment.get("overall") if self.assessment else None,
             "assessment": self.assessment,
+            "written": self.written,
+            **stamp(),
         }
 
 
@@ -959,6 +965,9 @@ class Pipeline:
             quality_hard=self.points[-1].hard if len(self.points) > 1 else None,
             bar=self.bar,
             assessment=self.assessment,
+            written=fingerprints(self.out.read_text(encoding="utf-8"))
+            if self.out.is_file()
+            else {},
         )
 
     def _final(self, error: str | None) -> dict[str, Any]:

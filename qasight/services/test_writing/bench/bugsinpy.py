@@ -1,0 +1,353 @@
+"""BugsInPy: 501 real bugs from 17 Python projects, each with its developer fix.
+
+Widen et al., *BugsInPy: a database of existing bugs in Python programs*
+(ESEC/FSE 2020 demo), https://github.com/soarsmu/BugsInPy. Each bug gives the
+buggy and fixed commits, the fix as a patch, the developer's bug-revealing
+test, the Python version and pinned requirements.
+
+How a task is built (see :mod:`.tasks` for the protocol):
+
+* The project at the **fixed** commit, with the developer's bug-revealing
+  test files put back to their buggy-commit text, so the model never sees the
+  test that gives the answer away.
+* The **buggy** version is the fixed one with only BugsInPy's source patch
+  undone, so nothing but the bug differs.
+* The target is the source file the fix changed most.
+* The environment is ``python:<version>`` plus the bug's requirements and
+  setup, built once in Docker and kept as an image.
+
+The default set leaves out projects whose tests need compiled extensions or
+GPUs (pandas, matplotlib, keras, spacy, ansible); ``--all`` keeps them.
+A task joins the frozen split only after its gold check passes (the
+developer's test passes on fixed and fails on buggy in our environment), the
+way SWT-bench and SWE-bench keep only instances that validate.
+"""
+
+from __future__ import annotations
+
+import re
+import shlex
+import shutil
+import subprocess
+import tarfile
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Final
+
+from . import docker_env
+from .tasks import BenchTask, Workspace
+
+DATA_URL: Final[str] = "https://github.com/soarsmu/BugsInPy"
+DEFAULT_PROJECTS: Final[tuple[str, ...]] = (
+    "PySnooper",
+    "black",
+    "cookiecutter",
+    "fastapi",
+    "httpie",
+    "luigi",
+    "sanic",
+    "scrapy",
+    "thefuck",
+    "tornado",
+    "tqdm",
+    "youtube-dl",
+)
+_INFO = re.compile(r'^\s*(\w+)\s*=\s*"(.*)"\s*$')
+_DIFF_FILE = re.compile(r"^diff --git a/(\S+) b/(\S+)", re.MULTILINE)
+_INSTALL_SELF = re.compile(r"^\s*python3?\s+setup\.py\s+(install|develop)\b")
+
+
+def read_any(path: Path) -> str:
+    """BugsInPy files come in UTF-8, UTF-8 with BOM and UTF-16 with CRLF: read them all."""
+    raw = path.read_bytes()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = raw.decode("utf-16", errors="replace")
+    else:
+        text = raw.decode("utf-8-sig", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")
+
+
+def parse_info(text: str) -> dict[str, str]:
+    """``key="value"`` lines (BugsInPy's bug.info and project.info)."""
+    found: dict[str, str] = {}
+    for line in text.splitlines():
+        match = _INFO.match(line)
+        if match:
+            found[match.group(1)] = match.group(2)
+    return found
+
+
+def patch_files(patch: str) -> dict[str, int]:
+    """Files a patch changes -> lines changed, test files left out."""
+    sizes: dict[str, int] = {}
+    current = None
+    for line in patch.splitlines():
+        header = _DIFF_FILE.match(line)
+        if header:
+            current = header.group(2)
+            sizes[current] = 0
+        elif current and line[:1] in "+-" and not line.startswith(("+++", "---")):
+            sizes[current] += 1
+    return {
+        path: n
+        for path, n in sizes.items()
+        if path.endswith(".py") and not re.search(r"(^|/)(tests?|testing)(/|_)|test_", path)
+    }
+
+
+def setup_commands(setup_sh: str) -> list[str]:
+    """setup.sh minus installing the project itself (it must run from the folder)."""
+    return [
+        line.strip()
+        for line in setup_sh.splitlines()
+        if line.strip() and not line.strip().startswith("#") and not _INSTALL_SELF.match(line)
+    ]
+
+
+def gold_node_ids(run_test: str) -> list[str]:
+    """run_test.sh lines -> pytest node ids (unittest dotted names converted)."""
+    ids = []
+    for line in run_test.splitlines():
+        words = line.split()
+        if not words:
+            continue
+        if "unittest" in words:
+            for word in words[words.index("unittest") + 1 :]:
+                if word.startswith("-"):
+                    continue
+                parts = word.split(".")
+                # tests.test_black.BlackTestCase.test_x -> tests/test_black.py::BlackTestCase::test_x
+                for cut in range(len(parts), 0, -1):
+                    if parts[cut - 1].startswith("test"):
+                        module = "/".join(parts[:cut]) + ".py"
+                        rest = parts[cut:]
+                        if rest:
+                            ids.append("::".join([module, *rest]))
+                            break
+        else:
+            ids += [w for w in words if "::" in w or w.endswith(".py")]
+    return ids
+
+
+def _git(repo: Path, *args: str, timeout: float = 900.0) -> str:
+    done = subprocess.run(  # nosec: B603, B607 - fixed argv, git from PATH
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+        check=False,
+    )
+    if done.returncode != 0:
+        raise RuntimeError(f"git {args[0]} failed: {done.stderr.strip()[-400:]}")
+    return done.stdout
+
+
+class BugsInPySuite:
+    name = "bugsinpy"
+    title = "BugsInPy: real bugs and fixes from Python projects (Defects4J protocol)"
+
+    def __init__(
+        self,
+        cache: Path,
+        *,
+        projects: tuple[str, ...] | None = DEFAULT_PROJECTS,
+        data: Path | None = None,
+    ) -> None:
+        self.cache = cache
+        self.projects = projects
+        self.data = data or cache / "BugsInPy"
+
+    # --- data -------------------------------------------------------------
+
+    def fetch(self) -> Path:
+        """Clone (or reuse) the BugsInPy data repository."""
+        if not (self.data / "projects").is_dir():
+            self.data.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(  # nosec: B603, B607 - fixed argv
+                ["git", "clone", "-q", "--depth", "1", DATA_URL, str(self.data)],
+                check=True,
+                timeout=900,
+            )
+        return self.data
+
+    def _bug_dir(self, project: str, number: str) -> Path:
+        return self.data / "projects" / project / "bugs" / number
+
+    def tasks(self) -> list[BenchTask]:
+        self.fetch()
+        found: list[BenchTask] = []
+        for project_dir in sorted((self.data / "projects").iterdir()):
+            project = project_dir.name
+            if self.projects and project not in self.projects:
+                continue
+            url = parse_info(read_any(project_dir / "project.info")).get("github_url", "")
+            bugs = project_dir / "bugs"
+            if not bugs.is_dir():
+                continue
+            for bug in sorted(bugs.iterdir(), key=lambda p: int(p.name) if p.name.isdigit() else 0):
+                try:
+                    info = parse_info(read_any(bug / "bug.info"))
+                    patch = (bug / "bug_patch.txt").read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                sources = patch_files(patch)
+                if not sources or not info.get("fixed_commit_id"):
+                    continue
+                target = max(sources, key=lambda p: (sources[p], p))
+                found.append(
+                    BenchTask(
+                        suite=self.name,
+                        id=f"{project}-{bug.name}",
+                        group=project,
+                        target=target,
+                        python=info.get("python_version", "3.8"),
+                        meta={
+                            "url": url,
+                            "buggy": info.get("buggy_commit_id", ""),
+                            "fixed": info["fixed_commit_id"],
+                            "test_file": info.get("test_file", ""),
+                            "sources": ";".join(sorted(sources)),
+                        },
+                    )
+                )
+        return found
+
+    # --- workspace --------------------------------------------------------
+
+    def _repo(self, task: BenchTask) -> Path:
+        repo = self.cache / "repos" / task.group
+        if not (repo / "HEAD").exists() and not (repo / ".git").exists():
+            repo.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(  # nosec: B603, B607 - fixed argv
+                ["git", "clone", "-q", "--bare", "--filter=blob:none", task.meta["url"], str(repo)],
+                check=True,
+                timeout=1800,
+            )
+        return repo
+
+    def _export(self, repo: Path, commit: str, dest: Path) -> None:
+        archive = dest.parent / "tree.tar"
+        _git(repo, "archive", "--format=tar", "-o", str(archive), commit, timeout=1800)
+        with tarfile.open(archive) as tar:
+            tar.extractall(dest, filter="data")
+        archive.unlink()
+
+    def _image(self, task: BenchTask, root: Path) -> str:
+        tag = f"{docker_env.IMAGE_REPO}/{self.name}:{task.id.lower()}"
+        if docker_env.image_exists(tag):
+            return tag
+        bug = self._bug_dir(task.group, task.id.rsplit("-", 1)[1])
+        requirements = (
+            read_any(bug / "requirements.txt") if (bug / "requirements.txt").is_file() else ""
+        )
+        setup = read_any(bug / "setup.sh") if (bug / "setup.sh").is_file() else ""
+        name = f"qasight-build-{task.id.lower()}"
+        lines = [
+            line.strip()
+            for line in requirements.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        with docker_env.container(
+            docker_env.base_image(task.python), name=name, workdir=root, env=docker_env.env_flag()
+        ):
+            # The exact freeze first, with no resolving (new transitive versions break old
+            # code); a pin that fails then goes one at a time so one bad line only skips.
+            (root.parent / "requirements.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            exec_all = f"python -m pip install -q --no-deps -r {shlex.quote(str(root.parent / 'requirements.txt'))}"
+            try:
+                docker_env.exec_in(name, exec_all, workdir=root)
+            except docker_env.DockerError:
+                for line in lines:
+                    docker_env.exec_in(
+                        name,
+                        "python -m pip install -q --no-deps " + shlex.quote(line) + " || true",
+                        workdir=root,
+                    )
+            for command in setup_commands(setup):
+                docker_env.exec_in(name, command + " || true", workdir=root)
+            docker_env.exec_in(
+                name,
+                "python -c 'import pytest' 2>/dev/null || python -m pip install -q pytest; "
+                "python -c 'import coverage' 2>/dev/null || python -m pip install -q coverage",
+                workdir=root,
+            )
+            docker_env.commit(name, tag)
+        return tag
+
+    @contextmanager
+    def prepare(self, task: BenchTask) -> Iterator[Workspace]:
+        repo = self._repo(task)
+        bug = self._bug_dir(task.group, task.id.rsplit("-", 1)[1])
+        patch = (bug / "bug_patch.txt").read_text(encoding="utf-8", errors="replace")
+        shared = docker_env.shared_dir()
+        with tempfile.TemporaryDirectory(prefix=f"qasight-bench-{task.id}-", dir=shared) as scratch:
+            root = Path(scratch) / "project"
+            root.mkdir()
+            self._export(repo, task.meta["fixed"], root)
+            # Buggy sources: the fixed files with only the source patch undone.
+            fixed_files: dict[Path, str] = {}
+            buggy_files: dict[Path, str] = {}
+            undo = Path(scratch) / "undo"
+            for rel in task.meta["sources"].split(";"):
+                src = root / rel
+                if not src.is_file():
+                    continue
+                (undo / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, undo / rel)
+                fixed_files[src] = src.read_text(encoding="utf-8", errors="replace")
+            (undo / "fix.patch").write_text(patch, encoding="utf-8")
+            includes = [f"--include={rel}" for rel in task.meta["sources"].split(";")]
+            undone = subprocess.run(  # nosec: B603, B607 - fixed argv
+                ["git", "apply", "-R", *includes, "fix.patch"],
+                cwd=undo,
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+            if undone.returncode != 0:
+                raise RuntimeError(f"could not undo the fix: {undone.stderr.strip()[-400:]}")
+            for src in fixed_files:
+                buggy_files[src] = (undo / src.relative_to(root)).read_text(
+                    encoding="utf-8", errors="replace"
+                )
+            # The developer's bug-revealing tests: kept aside, buggy-commit text in the folder.
+            gold: dict[Path, str] = {}
+            for rel in filter(None, task.meta.get("test_file", "").split(";")):
+                path = root / rel.strip()
+                if path.is_file():
+                    gold[path] = path.read_text(encoding="utf-8", errors="replace")
+                try:
+                    before = _git(repo, "show", f"{task.meta['buggy']}:{rel.strip()}")
+                except RuntimeError:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_text(before, encoding="utf-8")
+            image = self._image(task, root)
+            name = f"qasight-bench-{task.id.lower()}-{Path(scratch).name[-6:].lower()}"
+            with docker_env.container(image, name=name, workdir=root, env=docker_env.env_flag()):
+                python = docker_env.write_wrapper(Path(scratch), name)
+                if (root / "setup.py").is_file() or (root / "pyproject.toml").is_file():
+                    # Installed from this folder (generated version files, entry points),
+                    # in develop mode so the fixed and buggy swaps take effect.
+                    docker_env.exec_in(
+                        name,
+                        "python -m pip install -q --no-deps --no-build-isolation -e . "
+                        ">/dev/null 2>&1 || python setup.py develop >/dev/null 2>&1 || true",
+                        workdir=root,
+                    )
+                yield Workspace(
+                    root=root,
+                    target=root / task.target,
+                    python=str(python),
+                    buggy_files=buggy_files,
+                    fixed_files=fixed_files,
+                    gold_tests=gold,
+                    gold_test_ids=gold_node_ids(read_any(bug / "run_test.sh")),
+                    # Same flags for every project: its addopts may need plugins we skip.
+                    pytest_args=["-o", "addopts="],
+                )

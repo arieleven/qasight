@@ -23,6 +23,7 @@ import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 PLUGIN_MODULE = "qasight_tw_probe"
 REPORT_ENV = "QASIGHT_TW_REPORT"
@@ -127,13 +128,24 @@ class Coverage:
     percent: float
     missing_lines: list[int] = field(default_factory=list)
     missing_branches: list[tuple[int, int]] = field(default_factory=list)
+    # coverage.py's JSON summary for the file (statements, branches, covered...).
+    summary: dict[str, Any] | None = None
 
 
 class Runner:
     """Runs pytest in the project folder with one interpreter and one plugin folder."""
 
-    def __init__(self, root: Path, *, python: str | None = None, timeout_s: float = 300.0) -> None:
+    def __init__(
+        self,
+        root: Path,
+        *,
+        python: str | None = None,
+        timeout_s: float = 300.0,
+        extra_args: Sequence[str] = (),
+    ) -> None:
         self.root = root
+        # Added to every pytest call (a benchmark clears a project's addopts with them).
+        self.extra_args = list(extra_args)
         self.python = python or sys.executable
         self.timeout_s = timeout_s
         self._tmp = tempfile.TemporaryDirectory(prefix="qasight-tw-")
@@ -141,6 +153,7 @@ class Runner:
         (self.tmp / "plugin").mkdir()
         (self.tmp / "plugin" / f"{PLUGIN_MODULE}.py").write_text(_PLUGIN_SOURCE, encoding="utf-8")
         self._runs = 0
+        self._pytest_major: int | None = None
         # Files the pipeline rewrites; their cached byte code is dropped before each run.
         self.volatile: set[Path] = set()
 
@@ -164,6 +177,23 @@ class Runner:
         )
         return env
 
+    def _modern_pytest(self) -> bool:
+        """pytest 6+ (``--no-header``, ``-rN``); old projects pin pytest 3 to 5."""
+        if self._pytest_major is None:
+            try:
+                done = subprocess.run(  # nosec: B603 - fixed argv, shell=False
+                    [self.python, "-c", "import pytest; print(pytest.__version__)"],
+                    cwd=self.root,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    check=False,
+                )
+                self._pytest_major = int(done.stdout.strip().split(".")[0])
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                self._pytest_major = 0
+        return self._pytest_major >= 6
+
     def _forget_volatile(self) -> None:
         prefix = self.tmp / "pyc"
         for path in self.volatile:
@@ -174,7 +204,10 @@ class Runner:
     def _pytest_args(
         self, files: Sequence[Path], *, deselect: Iterable[str] = (), first_failure: bool = False
     ) -> list[str]:
-        args = ["-p", PLUGIN_MODULE, "-p", "no:cacheprovider", "-q", "--no-header", "-rN"]
+        args = ["-p", PLUGIN_MODULE, "-p", "no:cacheprovider", "-q"]
+        if self._modern_pytest():
+            args += ["--no-header", "-rN"]
+        args += self.extra_args
         if first_failure:
             args.append("-x")
         for nodeid in deselect:
@@ -281,5 +314,6 @@ class Runner:
                 percent=round(float(summary.get("percent_covered") or 0.0), 1),
                 missing_lines=[int(n) for n in entry.get("missing_lines") or []],
                 missing_branches=[(int(a), int(b)) for a, b in entry.get("missing_branches") or []],
+                summary=dict(summary),
             )
         return Coverage(percent=0.0)

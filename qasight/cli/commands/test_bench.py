@@ -1,0 +1,369 @@
+"""``qasight test-bench`` — score test writing on outside benchmarks, not our own.
+
+Real bugs from real projects (BugsInPy), scored the Defects4J way (tests are
+written on the fixed code and must fail on the buggy code), with the standard
+tools (mutmut, coverage.py), through Inspect AI, on a frozen held-out set
+whose looks are counted. See :mod:`qasight.services.test_writing.bench`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import typer
+
+from qasight.cli.output_mode import wants_json
+from qasight.engine.exit_codes import EngineExitCode
+
+app = typer.Typer(
+    help="Score test writing on outside benchmarks (BugsInPy real bugs, mutmut, coverage), "
+    "through Inspect AI, on a frozen held-out set.",
+    no_args_is_help=True,
+)
+
+CACHE_ENV = "QASIGHT_BENCH_CACHE"
+
+
+def _cache() -> Path:
+    return Path(os.environ.get(CACHE_ENV) or Path.home() / ".cache" / "qasight" / "bench")
+
+
+def _suite(name: str, *, all_projects: bool = False) -> Any:
+    from qasight.services.test_writing.bench.bugsinpy import DEFAULT_PROJECTS, BugsInPySuite
+    from qasight.services.test_writing.bench.local import ShopSuite
+
+    if name == "shop":
+        return ShopSuite()
+    if name == "bugsinpy":
+        return BugsInPySuite(_cache(), projects=None if all_projects else DEFAULT_PROJECTS)
+    raise typer.BadParameter("pick shop or bugsinpy", param_hint="SUITE")
+
+
+def _fail(
+    message: str, as_json: bool, code: EngineExitCode = EngineExitCode.INVALID_INPUT
+) -> typer.Exit:
+    if as_json:
+        typer.echo(json.dumps({"error": message, "exit_code": int(code)}))
+    else:
+        typer.echo(message, err=True)
+    return typer.Exit(int(code))
+
+
+def _progress(message: str) -> None:
+    print(f"[test-bench] {message}", file=sys.stderr, flush=True)  # noqa: T201
+
+
+def _validated_path(suite: str) -> Path:
+    return _cache() / f"{suite}-validated.json"
+
+
+def _validated(suite: str) -> dict[str, Any]:
+    try:
+        return dict(json.loads(_validated_path(suite).read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return {}
+
+
+@app.command("suites")
+def suites(json_out: bool = typer.Option(False, "--json", help="Machine-readable output.")) -> None:
+    """List the suites and what each one measures."""
+    from qasight.services.test_writing.bench.bugsinpy import BugsInPySuite
+    from qasight.services.test_writing.bench.local import ShopSuite
+
+    rows = [
+        {"name": ShopSuite.name, "title": ShopSuite.title, "needs": "nothing"},
+        {"name": BugsInPySuite.name, "title": BugsInPySuite.title, "needs": "git, Docker"},
+    ]
+    if wants_json(json_out):
+        typer.echo(json.dumps(rows, indent=2))
+        return
+    for row in rows:
+        typer.echo(f"{row['name']:<10} {row['title']} (needs {row['needs']})")
+
+
+@app.command("check")
+def check(
+    suite_name: str = typer.Argument(..., metavar="SUITE"),
+    ids: list[str] = typer.Option(None, "--id", help="Only these task ids (repeat)."),
+    limit: int = typer.Option(0, "--limit", help="At most this many tasks (0: all)."),
+    all_projects: bool = typer.Option(
+        False, "--all", help="BugsInPy: keep the heavy projects too."
+    ),
+    json_out: bool = typer.Option(False, "--json", help="Machine-readable output."),
+) -> None:
+    """Check tasks with the developers' own tests and no model: pass on fixed, fail on buggy.
+
+    Tasks that pass join the validated list that ``run`` uses. Exit 0 when at least one
+    task checks out, 1 when none does.
+    """
+    from qasight.services.test_writing.bench.evaluate import gold_check
+    from qasight.services.test_writing.bench.tasks import by_id
+
+    as_json = wants_json(json_out)
+    suite = _suite(suite_name, all_projects=all_projects)
+    validated = _validated(suite.name)
+    results = []
+    for n, task in enumerate(by_id(suite, ids or None)):
+        if limit and n >= limit:
+            break
+        _progress(f"checking {task.id}")
+        try:
+            with suite.prepare(task) as ws, ws.runner() as runner:
+                found = gold_check(ws, runner)
+        except Exception as exc:  # noqa: BLE001 - report and go on to the next task
+            found = {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:400]}
+        found["id"] = task.id
+        results.append(found)
+        validated[task.id] = {
+            "ok": bool(found.get("ok")),
+            "at": datetime.now(tz=UTC).isoformat(timespec="seconds"),
+            "why": found.get("error") or found.get("note"),
+        }
+    path = _validated_path(suite.name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(validated, indent=2, sort_keys=True), encoding="utf-8")
+    ok = sum(1 for r in results if r.get("ok"))
+    if as_json:
+        typer.echo(json.dumps({"checked": len(results), "ok": ok, "results": results}, indent=2))
+    else:
+        for r in results:
+            mark = "ok  " if r.get("ok") else "FAIL"
+            typer.echo(f"{mark} {r['id']}  {r.get('error') or r.get('note') or ''}".rstrip())
+        typer.echo(f"{ok} of {len(results)} tasks check out; saved to {path}")
+    if not ok:
+        raise typer.Exit(int(EngineExitCode.DOMAIN_FAILURE))
+
+
+@app.command("split")
+def split(
+    suite_name: str = typer.Argument(..., metavar="SUITE"),
+    freeze: bool = typer.Option(False, "--freeze", help="Draw and save the split (once)."),
+    folder: Path = typer.Option(
+        None, "--dir", help="Where manifests live (default: in the package)."
+    ),
+    all_projects: bool = typer.Option(
+        False, "--all", help="BugsInPy: keep the heavy projects too."
+    ),
+    json_out: bool = typer.Option(False, "--json", help="Machine-readable output."),
+) -> None:
+    """Show the frozen tune and held-out sets, or freeze them once (whole projects per side)."""
+    from qasight.services.test_writing.bench import splits
+
+    as_json = wants_json(json_out)
+    suite = _suite(suite_name, all_projects=all_projects)
+    try:
+        if freeze:
+            made = splits.make(suite.name, {t.id: t.group for t in suite.tasks()})
+            splits.save(made, folder)
+        found = splits.load(suite.name, folder)
+    except splits.SplitError as exc:
+        raise _fail(str(exc), as_json) from None
+    validated = _validated(suite.name)
+    ok = {k for k, v in validated.items() if v.get("ok")}
+    data = {
+        "suite": found.suite,
+        "tune": len(found.tune),
+        "holdout": len(found.holdout),
+        "tune_validated": len(ok & set(found.tune)),
+        "holdout_validated": len(ok & set(found.holdout)),
+        "groups": found.groups,
+        "digest": found.digest,
+    }
+    if as_json:
+        typer.echo(json.dumps(data, indent=2))
+        return
+    typer.echo(
+        f"{found.suite}: tune {data['tune']} tasks ({data['tune_validated']} checked), "
+        f"held-out {data['holdout']} ({data['holdout_validated']} checked)"
+    )
+    for side in splits.SPLITS:
+        groups = sorted(g for g, s in found.groups.items() if s == side)
+        typer.echo(f"  {side}: {', '.join(groups)}")
+
+
+@app.command("run")
+def run(  # noqa: PLR0913 - one option per knob
+    suite_name: str = typer.Argument(..., metavar="SUITE"),
+    split_name: str = typer.Option("tune", "--split", help="tune (default) or holdout."),
+    solver: str = typer.Option("qasight", "--solver", help="qasight, pynguin or gold."),
+    quality: str = typer.Option("review", "--quality", help="Pipeline level (qasight solver)."),
+    model: str = typer.Option(None, "--model", help="haiku, sonnet, opus or writer+hunter."),
+    provider: str = typer.Option(None, "--provider", help="AI provider (default: as set up)."),
+    ids: list[str] = typer.Option(None, "--id", help="Only these task ids (must be in the split)."),
+    limit: int = typer.Option(0, "--limit", help="At most this many tasks (0: all)."),
+    epochs: int = typer.Option(1, "--epochs", help="Repeats per task (error bars over runs)."),
+    unchecked: bool = typer.Option(
+        False, "--unchecked", help="Also run tasks that never passed `check` (not for reporting)."
+    ),
+    extra_look: bool = typer.Option(
+        False, "--extra-look", help="Score the held-out set past its look limit (reported)."
+    ),
+    no_mutation: bool = typer.Option(False, "--no-mutation", help="Skip mutmut (faster)."),
+    no_assess: bool = typer.Option(False, "--no-assess", help="Skip our own overall score."),
+    pynguin: str = typer.Option("pynguin", "--pynguin", help="Pynguin executable."),
+    out: Path = typer.Option(Path("bench-results"), "--out", help="Results folder."),
+    json_out: bool = typer.Option(False, "--json", help="Machine-readable output."),
+) -> None:
+    """Write and score tests on a frozen split through Inspect AI; prints the report.
+
+    The headline is the share of real faults detected (with a 95% interval);
+    mutmut and coverage follow; our overall score is shown as a guide only.
+    Exit 2 on bad input, 0 otherwise.
+    """
+    from qasight.services.test_writing.bench import inspect_task, report, splits
+    from qasight.services.test_writing.bench.solve import SOLVERS, SolveOptions
+    from qasight.services.test_writing.score_version import stamp
+
+    as_json = wants_json(json_out)
+    if solver not in SOLVERS:
+        raise _fail(f"pick a solver: {', '.join(SOLVERS)}", as_json)
+    suite = _suite(suite_name)
+    try:
+        frozen = splits.load(suite.name)
+        side_ids = frozen.ids(split_name)
+    except splits.SplitError as exc:
+        raise _fail(str(exc), as_json) from None
+    if ids:
+        outside = [i for i in ids if i not in side_ids]
+        if outside:
+            raise _fail(f"not in the {split_name} split: {', '.join(outside)}", as_json)
+        side_ids = list(ids)
+    validated = {k for k, v in _validated(suite.name).items() if v.get("ok")}
+    tasks = [t for t in suite.tasks() if t.id in side_ids and (unchecked or t.id in validated)]
+    if limit:
+        tasks = tasks[:limit]
+    if not tasks:
+        raise _fail(
+            f"no checked tasks in the {split_name} split: run qasight test-bench check {suite.name}",
+            as_json,
+        )
+    version = stamp()["score_version"]
+    looks_before = 0
+    if split_name == "holdout":
+        try:
+            looks_before = splits.check_look(_cache(), suite.name, version, extra=extra_look)
+        except splits.SplitError as exc:
+            raise _fail(str(exc), as_json) from None
+
+    providers = None
+    label = solver
+    if solver == "qasight":
+        from qasight.cli.commands.write_tests import _providers
+        from qasight.services.test_writing import levels as levels_mod
+        from qasight.services.test_writing import store
+
+        if model is None and provider is None:
+            model, _where = store.default_model()
+        try:
+            level, steps = levels_mod.resolve_steps(quality, None)
+            providers = _providers(provider, model, None)
+        except Exception as exc:  # noqa: BLE001 - bad level or no model
+            raise _fail(str(exc), as_json) from None
+        label = model or "default"
+    else:
+        level, steps = quality, ()
+
+    stamp_now = datetime.now(tz=UTC).strftime("%Y%m%dT%H%M%S")
+    run_dir = out / f"{suite.name}-{split_name}-{solver}-{stamp_now}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    opts = SolveOptions(
+        solver=solver,
+        level=level,
+        steps=tuple(steps),
+        providers=providers,
+        model_label=label,
+        pynguin=pynguin,
+        mutation=not no_mutation,
+        assess=not no_assess,
+        keep_tests=run_dir / "tests",
+        progress=_progress,
+    )
+    try:
+        rows = inspect_task.run(
+            suite, tasks, opts, split=split_name, log_dir=run_dir / "inspect", epochs=epochs
+        )
+    except ImportError:
+        raise _fail("Inspect AI isn't installed: pip install 'qasight[bench]'", as_json) from None
+    with (run_dir / "rows.jsonl").open("w", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, sort_keys=True) + "\n")
+    looks_now = None
+    if split_name == "holdout":
+        looks_now = splits.record_look(
+            _cache(),
+            {
+                "suite": suite.name,
+                "score_version": version,
+                "solver": label,
+                "level": level,
+                "tasks": len(tasks),
+                "dir": str(run_dir),
+            },
+        )
+    summary = report.summarize(rows)
+    data = {
+        "suite": suite.name,
+        "split": split_name,
+        "score_version": version,
+        "holdout_looks_before": looks_before if split_name == "holdout" else None,
+        "holdout_looks_now": looks_now,
+        "unchecked_included": unchecked,
+        "results": str(run_dir),
+        **summary,
+    }
+    (run_dir / "summary.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+    if as_json:
+        typer.echo(json.dumps(data, indent=2))
+        return
+    title = f"{suite.name} {split_name} ({len(tasks)} tasks, score {version})"
+    if split_name == "holdout":
+        title += f", held-out look {looks_now} (limit {splits.MAX_LOOKS})"
+    typer.echo(report.text(summary, title=title))
+    typer.echo(f"Results: {run_dir}  (inspect view --log-dir {run_dir / 'inspect'})")
+
+
+@app.command("report")
+def report_cmd(
+    path: Path = typer.Argument(..., help="A results folder or rows.jsonl."),
+    json_out: bool = typer.Option(False, "--json", help="Machine-readable output."),
+) -> None:
+    """Summarize saved results: detection with 95% intervals, metrics, paired comparisons."""
+    from qasight.services.test_writing.bench import report
+
+    target = path / "rows.jsonl" if (path / "rows.jsonl").is_file() else path
+    rows = report.read_rows(target)
+    if not rows and path.is_dir():
+        rows = [r for f in sorted(path.rglob("rows.jsonl")) for r in report.read_rows(f)]
+    summary = report.summarize(rows)
+    if wants_json(json_out):
+        typer.echo(json.dumps(summary, indent=2))
+        return
+    typer.echo(report.text(summary, title=f"{len(rows)} task runs"))
+
+
+@app.command("kept")
+def kept_cmd(
+    json_out: bool = typer.Option(False, "--json", help="Machine-readable output."),
+) -> None:
+    """How many tests write-tests wrote are still in the repo (kept, edited, removed)."""
+    from qasight.project_root import find_project_root
+    from qasight.services.test_writing import kept, store
+
+    data = kept.check(store.load(), find_project_root(Path.cwd()))
+    if wants_json(json_out):
+        typer.echo(json.dumps(data, indent=2))
+        return
+    if not data["runs"]:
+        typer.echo("No write-tests runs with a record of their tests yet.")
+        return
+    typer.echo(
+        f"Kept {data['kept']} of {data['written']} tests in {data['committed_runs']} committed "
+        f"run(s) = {data['kept_pct']}% ({data['runs'] - data['committed_runs']} run(s) not in git)"
+    )
+    for model, row in data["by_model"].items():
+        typer.echo(f"  {model}: {row['kept']}/{row['written']} = {row['kept_pct']}%")
