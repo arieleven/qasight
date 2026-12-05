@@ -21,6 +21,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- `qasight test-bench` on macOS: the pytest probe was written under `/var/folders`, a symlink the BugsInPy container doesn't mount, so every task failed with "tests did not run". The runner and mutmut scratch folders now use the real path. `test-bench check` checks the tune side by default (`--split`), and `--limit` takes tasks from each project in turn instead of the first N, which were all one held-out project.
 - The `api` and `otel` extras cap OpenTelemetry below 1.46: with opentelemetry-api 1.46.0, FastAPI's built-in telemetry fails every API request (`get_logger()` TypeError).
 
 ## [1.8.0] - 2026-11-29

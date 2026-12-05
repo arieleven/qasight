@@ -222,7 +222,7 @@ def run_mutmut(
         )
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="qasight-mutmut-") as scratch:
-        work = Path(scratch) / "project"
+        work = Path(scratch).resolve() / "project"  # macOS: /var is a symlink
         _copy_project(root, work)
         rel_target = work / target.resolve().relative_to(root.resolve())
         rel_tests = [work / t.resolve().relative_to(root.resolve()) for t in tests]

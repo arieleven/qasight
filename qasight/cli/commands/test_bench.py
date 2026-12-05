@@ -86,11 +86,32 @@ def suites(json_out: bool = typer.Option(False, "--json", help="Machine-readable
         typer.echo(f"{row['name']:<10} {row['title']} (needs {row['needs']})")
 
 
+def _spread(tasks: list[Any], limit: int) -> list[Any]:
+    """At most *limit* tasks, one project at a time in turn, so a sample isn't one project."""
+    if not limit or len(tasks) <= limit:
+        return list(tasks)
+    by_group: dict[str, list[Any]] = {}
+    for task in tasks:
+        by_group.setdefault(str(getattr(task, "group", "")), []).append(task)
+    picked: list[Any] = []
+    queues = list(by_group.values())
+    while len(picked) < limit:
+        for queue in queues:
+            if queue and len(picked) < limit:
+                picked.append(queue.pop(0))
+    return picked
+
+
 @app.command("check")
 def check(
     suite_name: str = typer.Argument(..., metavar="SUITE"),
     ids: list[str] = typer.Option(None, "--id", help="Only these task ids (repeat)."),
-    limit: int = typer.Option(0, "--limit", help="At most this many tasks (0: all)."),
+    limit: int = typer.Option(
+        0, "--limit", help="At most this many tasks, taken in turn from each project (0: all)."
+    ),
+    split_name: str = typer.Option(
+        "tune", "--split", help="tune, holdout or all: which side of the frozen split."
+    ),
     all_projects: bool = typer.Option(
         False, "--all", help="BugsInPy: keep the heavy projects too."
     ),
@@ -101,16 +122,22 @@ def check(
     Tasks that pass join the validated list that ``run`` uses. Exit 0 when at least one
     task checks out, 1 when none does.
     """
+    from qasight.services.test_writing.bench import splits
     from qasight.services.test_writing.bench.evaluate import gold_check
     from qasight.services.test_writing.bench.tasks import by_id
 
     as_json = wants_json(json_out)
     suite = _suite(suite_name, all_projects=all_projects)
+    tasks = list(by_id(suite, ids or None))
+    if split_name != "all" and not ids:
+        try:
+            side_ids = set(splits.load(suite.name).ids(split_name))
+        except splits.SplitError as exc:
+            raise _fail(str(exc), as_json) from None
+        tasks = [t for t in tasks if t.id in side_ids]
     validated = _validated(suite.name)
     results = []
-    for n, task in enumerate(by_id(suite, ids or None)):
-        if limit and n >= limit:
-            break
+    for task in _spread(tasks, limit):
         _progress(f"checking {task.id}")
         try:
             with suite.prepare(task) as ws, ws.runner() as runner:
@@ -241,8 +268,7 @@ def run(  # noqa: PLR0913 - one option per knob
         side_ids = list(ids)
     validated = {k for k, v in _validated(suite.name).items() if v.get("ok")}
     tasks = [t for t in suite.tasks() if t.id in side_ids and (unchecked or t.id in validated)]
-    if limit:
-        tasks = tasks[:limit]
+    tasks = _spread(tasks, limit)
     if not tasks:
         raise _fail(
             f"no checked tasks in the {split_name} split: run qasight test-bench check {suite.name}",

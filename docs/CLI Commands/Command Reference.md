@@ -1185,7 +1185,7 @@ qasight test-bench kept                            # write-tests tests still in 
 
 | Command or option | Meaning |
 |-------------------|---------|
-| `check SUITE [--id ID] [--limit N] [--all]` | Runs each task's developer test with no model. Tasks that pass join the checked list in `~/.cache/qasight/bench/<suite>-validated.json` (`QASIGHT_BENCH_CACHE`). Exit `1` when none pass |
+| `check SUITE [--id ID] [--limit N] [--split tune\|holdout\|all] [--all]` | Runs each task's developer test with no model, on the tune side by default. `--limit` (here and in `run`) takes tasks from each project in turn, so a sample isn't one project. Tasks that pass join the checked list in `~/.cache/qasight/bench/<suite>-validated.json` (`QASIGHT_BENCH_CACHE`). Exit `1` when none pass |
 | `split SUITE [--freeze] [--dir]` | Shows the frozen split. `--freeze` draws it once, whole projects per side, about 30% held out, and refuses to redraw |
 | `run SUITE --split tune\|holdout` | Default `tune`. `holdout` is logged per score version; after 3 looks it needs `--extra-look` |
 | `--solver qasight\|claude-code\|coverup\|pynguin\|gold` | Every `write-tests` engine: our pipeline (`--quality`, `--model`, `--provider`, `--drafts` as in `write-tests`), the Claude Code agent (`--model`), CoverUp (`--coverup PATH`, `--model`, its own API key), Pynguin (`--pynguin PATH`), or the developers' tests as the ceiling. Rows are labelled `solver:model` |
