@@ -40,6 +40,7 @@ from typing import Any
 from qasight.services.ai.provider_base import AiGenerationRequest, AiProvider, AiProviderError
 
 from . import checks, prompts
+from .assess import Assessment, Assessor
 from .context import (
     Context,
     Target,
@@ -58,6 +59,7 @@ from .mutation import (
     Mutant,
     make_hard_mutants,
     make_mutants,
+    make_unseen_mutants,
     mutant_diff,
     planted,
     restore_leftover,
@@ -140,6 +142,9 @@ class Point:
     # The harder bar's held-out score, when the run raises the bar.
     hard: float | None = None
     hard_caught: int | None = None
+    # The whole-suite assessment (see :mod:`.assess`) at the end of a level.
+    overall: float | None = None
+    components: dict[str, float | None] | None = None
 
 
 @dataclass
@@ -170,6 +175,10 @@ class Options:
     rounds: int = DEFAULT_ROUNDS
     # Skip a planted-bug step when no guide bug is left to catch.
     stop_early: bool = True
+    # Score the whole suite (refactors, unseen bugs, FIRST, test code...) at each level end.
+    assess: bool = True
+    # The code's fixed version, when the target carries a known real bug (lock-in, doubts).
+    fixed: str | None = None
 
 
 @dataclass
@@ -200,6 +209,7 @@ class Result:
     by_model: dict[str, Usage] = field(default_factory=dict)
     quality_hard: float | None = None
     bar: list[dict[str, Any]] = field(default_factory=list)
+    assessment: dict[str, Any] | None = None
 
     @property
     def label(self) -> str:
@@ -247,6 +257,8 @@ class Result:
             },
             "quality_hard": self.quality_hard,
             "bar": self.bar,
+            "overall": self.assessment.get("overall") if self.assessment else None,
+            "assessment": self.assessment,
         }
 
 
@@ -306,6 +318,10 @@ class Pipeline:
         self._changed_since_score = True
         self._last_score: Score | None = None
         self._last_hard: Score | None = None
+        self.assessment: dict[str, Any] | None = None
+        self.tier2_held: list[Mutant] = []
+        self.unseen: list[Mutant] = []
+        self.fixed_source: str | None = None
         self.equivalent: dict[int, str] = {}
         self.judge_usage = Usage()
 
@@ -482,6 +498,8 @@ class Pipeline:
                     last.caught,
                     last.hard,
                     last.hard_caught,
+                    last.overall,
+                    last.components,
                 )
             )
             return
@@ -505,6 +523,29 @@ class Pipeline:
         )
         self._last_score = result
         self._changed_since_score = False
+        if level and self.options.assess and self.tests is not None:
+            found = self._assess()
+            self.points[-1].overall = found.overall
+            self.points[-1].components = found.components
+
+    def _assess(self, doubts: Sequence[str] = ()) -> Assessment:
+        self.progress("assessing the whole suite (no model calls)...")
+        assessor = Assessor(
+            target_path=self.target.path,
+            target_source=self.target.source,
+            test_file=self.out,
+            related=self.related,
+            runner=self.runner,
+            progress=self.progress,
+        )
+        return assessor.assess(
+            held=self.held_out,
+            hard_held=self.tier2_held,
+            unseen=self.unseen,
+            equivalent=set(self.equivalent),
+            fixed_source=self.fixed_source,
+            doubts=doubts,
+        )
 
     # --- steps -----------------------------------------------------------
 
@@ -810,15 +851,30 @@ class Pipeline:
         )
         self.held_out = [m for m in mutants if m.held_out]
         self.guide = [m for m in mutants if not m.held_out]
+        hard = make_hard_mutants(
+            self.target.source,
+            max_mutants=opts.max_mutants,
+            salt=self.target.rel,
+            avoid=[m.source for m in mutants],
+        )
+        # The harder set's held-out half always counts in the assessment; only raise_bar
+        # shows its guide half and scores it at every checkpoint.
+        self.tier2_held = [m for m in hard if m.held_out]
         if "raise_bar" in opts.steps:
-            hard = make_hard_mutants(
-                self.target.source,
-                max_mutants=opts.max_mutants,
-                salt=self.target.rel,
-                avoid=[m.source for m in mutants],
-            )
-            self.hard_held_out = [m for m in hard if m.held_out]
+            self.hard_held_out = self.tier2_held
             self.hard_guide = [m for m in hard if not m.held_out]
+        self.unseen = make_unseen_mutants(
+            self.target.source,
+            max_mutants=opts.max_mutants,
+            avoid=[m.source for m in [*mutants, *hard]],
+        )
+        self.fixed_source = None
+        if opts.fixed:
+            fixed = Path(opts.fixed)
+            fixed = fixed if fixed.is_absolute() else self.target.root / fixed
+            if not fixed.is_file():
+                raise PipelineError(f"{opts.fixed}: no such file (--fixed)")
+            self.fixed_source = fixed.read_text(encoding="utf-8")
         if opts.spec_text and "spec" not in opts.steps:
             self.spec_list = opts.spec_text
 
@@ -902,6 +958,7 @@ class Pipeline:
             by_model=self.by_model,
             quality_hard=self.points[-1].hard if len(self.points) > 1 else None,
             bar=self.bar,
+            assessment=self.assessment,
         )
 
     def _final(self, error: str | None) -> dict[str, Any]:
@@ -915,6 +972,13 @@ class Pipeline:
                 doubts[name] = self.doubts.get(name) or "fails on the current code"
             for doubt in checks.doubts(self.tests):
                 doubts.setdefault(doubt.test, doubt.reason)
+            if self.options.assess:
+                # Before parking: the assessment runs the doubted tests as they are.
+                found = self._assess(doubts=list(doubts))
+                self.assessment = found.to_dict()
+                if self.points:
+                    self.points[-1].overall = found.overall
+                    self.points[-1].components = found.components
             if self.options.park_doubts and doubts:
                 self._save(checks.park(self.tests, doubts))
             report = self.runner.coverage(self._suite(), self.target.path)

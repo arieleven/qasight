@@ -68,7 +68,7 @@ class Cart:
         """7.99 dollars, free from 50 dollars of subtotal (before tax); 0 for an empty cart."""
         if not self.lines:
             return 0
-        return 0 if self.subtotal() >= FREE_SHIPPING_FROM else SHIPPING
+        return 0 if self.subtotal() + self.tax() >= FREE_SHIPPING_FROM else SHIPPING
 
     def total(self) -> int:
         """Subtotal plus tax plus shipping, in cents."""

@@ -127,4 +127,42 @@ describe("TestWritingPage", () => {
     expect(screen.getByRole("button", { name: /^opus review: quality 93.1 at 354k tokens, 1 run/ })).toBeInTheDocument();
     vi.unstubAllGlobals();
   });
+
+  it("ranks on the overall score when every level has one and shows its parts", async () => {
+    const level = (name: string, quality: number, overall: number, cost_usd: number) => ({
+      name, standard: true, runs: 1, tokens: 100_000, quality, cost_usd, overall,
+      components: { strength: quality, unseen: overall - 5, refactor: 90, first: 95, code: 80, lean: 85 }
+    });
+    const SCORED = {
+      ...CURVE,
+      models: [
+        { model: "haiku", runs: 1, baseline: 18, levels: [level("write", 100, 80, 0.02)], fit: null },
+        { model: "opus", runs: 1, baseline: 18, levels: [level("write", 100, 92, 4.97)], fit: null }
+      ],
+      score_parts: [
+        { id: "strength", title: "Bugs caught (both bars)", weight: 30 },
+        { id: "refactor", title: "Survives a refactor", weight: 15 },
+        { id: "lock_in", title: "Doesn't cement a real bug", weight: 10 }
+      ],
+      best: {
+        by: "cost", metric: "overall", top_quality: 92,
+        cheapest: { model: "opus", level: "write", quality: 100, overall: 92, tokens: 100_000, cost_usd: 4.97 },
+        dearest: null, times: null,
+        cheaper: { model: "haiku", level: "write", quality: 100, overall: 80, tokens: 100_000, cost_usd: 0.02 }
+      },
+      selected: "write",
+      selected_model: "opus"
+    };
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: true, json: async () => SCORED })));
+    renderPage();
+
+    expect(await screen.findByRole("radio", { name: "Overall score" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: /^opus write: overall 92 at \$4.97, 1 run, best value/ })).toBeInTheDocument();
+    expect(screen.getByText(/For half the price or less: haiku write, 80 for \$0.02/)).toBeInTheDocument();
+    expect(screen.getByText("What the score is made of: opus write")).toBeInTheDocument();
+    expect(screen.getByText("n/a")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "Bugs caught" }));
+    expect(screen.getByRole("button", { name: /^haiku write: quality 100 at \$0.02, 1 run$/ })).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
 });

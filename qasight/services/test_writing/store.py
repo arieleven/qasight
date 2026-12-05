@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
+from .assess import TITLES, WEIGHTS
 from .levels import (
     DEFAULT_LEVEL,
     LEVEL_NAMES,
@@ -262,15 +263,27 @@ def _summary(runs: list[dict[str, Any]]) -> dict[str, Any]:
                     "after": point.get("after"),
                     "level": level,
                     "cost_usd": _num(point.get("cost_usd")),
+                    "overall": _num(point.get("overall")),
                 }
             )
             if level and point.get("after") != "baseline":
-                group = groups.setdefault(str(level), {"tokens": [], "quality": [], "cost": []})
+                group = groups.setdefault(
+                    str(level), {"tokens": [], "quality": [], "cost": [], "overall": []}
+                )
                 group["tokens"].append(tokens)
                 group["quality"].append(quality)
                 cost = _num(point.get("cost_usd"))
                 if cost is not None:
                     group["cost"].append(cost)
+                score = _num(point.get("overall"))
+                if score is not None:
+                    group["overall"].append(score)
+                parts = point.get("components")
+                if isinstance(parts, dict):
+                    for key, value in parts.items():
+                        number = _num(value)
+                        if number is not None:
+                            group.setdefault(f"c:{key}", []).append(number)
         if not clean and _num(record.get("quality")) is not None:
             clean.append(
                 {
@@ -307,6 +320,16 @@ def _summary(runs: list[dict[str, Any]]) -> dict[str, Any]:
                 "tokens": int(statistics.median(group["tokens"])),
                 "quality": _median(group["quality"]),
                 "cost_usd": round(statistics.median(group["cost"]), 4) if group["cost"] else None,
+                # The whole-suite score, when every run at this level was assessed.
+                "overall": _median(group["overall"])
+                if len(group["overall"]) == len(group["quality"])
+                else None,
+                "components": {
+                    key[2:]: _median(values)
+                    for key, values in group.items()
+                    if key.startswith("c:") and values
+                }
+                or None,
             }
         )
     baseline = _median(baselines)
@@ -345,8 +368,10 @@ def best_value(models: list[dict[str, Any]]) -> dict[str, Any] | None:
     ]
     if not points:
         return None
-    top = max(float(p["quality"]) for p in points)
-    near = [p for p in points if float(p["quality"]) >= top - 0.5]
+    # The overall score when every point has one: it keeps ranking once bugs caught tops out.
+    metric = "overall" if all(p.get("overall") is not None for p in points) else "quality"
+    top = max(float(p[metric]) for p in points)
+    near = [p for p in points if float(p[metric]) >= top - 0.5]
     by_cost = all(p.get("cost_usd") for p in near)
     key = (lambda p: float(p["cost_usd"])) if by_cost else (lambda p: float(p["tokens"]))
     cheap, dear = min(near, key=key), max(near, key=key)
@@ -356,17 +381,25 @@ def best_value(models: list[dict[str, Any]]) -> dict[str, Any] | None:
             "model": p["model"],
             "level": p["name"],
             "quality": p["quality"],
+            "overall": p.get("overall"),
             "tokens": p["tokens"],
             "cost_usd": p.get("cost_usd"),
         }
 
     times = key(dear) / key(cheap) if key(cheap) > 0 else None
+    # The best point at half the price or less: what giving up a little quality saves.
+    cheaper = [
+        p for p in points if (p.get("cost_usd") if by_cost else True) and key(p) <= key(cheap) / 2
+    ]
+    alternative = max(cheaper, key=lambda p: (float(p[metric]), -key(p))) if cheaper else None
     return {
         "by": "cost" if by_cost else "tokens",
+        "metric": metric,
         "top_quality": round(top, 1),
         "cheapest": brief(cheap),
         "dearest": brief(dear) if dear is not cheap else None,
         "times": round(times, 1) if times and dear is not cheap else None,
+        "cheaper": brief(alternative) if alternative else None,
     }
 
 
@@ -411,6 +444,9 @@ def curve(
         "selected_model": picked_model,
         "level_definitions": describe_levels(),
         "step_definitions": describe_steps(),
+        "score_parts": [
+            {"id": key, "title": TITLES[key], "weight": weight} for key, weight in WEIGHTS.items()
+        ],
     }
 
 

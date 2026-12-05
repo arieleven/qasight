@@ -13,6 +13,35 @@ type LevelName = "write" | "review" | "bug-hunt" | "raise-bar";
 type Best = NonNullable<WriteTestsCurve["best"]>;
 /** What the x axis measures: API-price dollars (shows the gap between models) or tokens. */
 export type Axis = "cost" | "tokens";
+/** What the y axis measures: the overall test score, or only planted bugs caught. */
+export type Metric = "overall" | "quality";
+
+/** Overall when every measured level has an overall score; bugs caught otherwise. */
+export function defaultMetric(series: Series[]): Metric {
+  const levels = series.flatMap((s) => s.levels.filter((l) => l.standard && l.quality !== null && l.quality !== undefined));
+  return levels.length > 0 && levels.every((l) => l.overall !== null && l.overall !== undefined) ? "overall" : "quality";
+}
+
+/**
+ * The series as the chart draws them for *metric*: on the overall score each level and run
+ * point shows its overall score, and the existing-tests point and the fitted curve (both
+ * bugs caught only) are left out.
+ */
+export function onMetric(series: Series[], metric: Metric): Series[] {
+  if (metric === "quality") return series;
+  return series.map((s) => ({
+    ...s,
+    baseline: null,
+    fit: null,
+    levels: s.levels.map((l) => ({ ...l, quality: l.overall ?? null })),
+    lines: s.lines.map((line) => ({
+      ...line,
+      points: line.points
+        .filter((p) => p.overall !== null && p.overall !== undefined)
+        .map((p) => ({ ...p, quality: p.overall as number }))
+    }))
+  }));
+}
 
 /** One model's curve (or every run's, when only one model was used). */
 export type Series = {
@@ -179,7 +208,8 @@ function CurveChart({
   onPick,
   zoom,
   axis,
-  best
+  best,
+  metric
 }: {
   series: Series[];
   active: string;
@@ -188,6 +218,7 @@ function CurveChart({
   zoom: boolean;
   axis: Axis;
   best: Best | null;
+  metric: Metric;
 }) {
   const W = useChartWidth();
   const innerW = W - PAD.left - PAD.right;
@@ -304,7 +335,13 @@ function CurveChart({
       ))}
       {/* Top left: the points that reach 100 gather on the right. */}
       <text x={PAD.left + 6} y={y(100) - 7} className="fill-brand-300" fontSize={11} textAnchor="start">
-        {W === NARROW ? "100: every bug caught" : "100: every planted bug caught"}
+        {metric === "overall"
+          ? W === NARROW
+            ? "100: perfect on every part"
+            : "100: perfect on every part of the score"
+          : W === NARROW
+            ? "100: every bug caught"
+            : "100: every planted bug caught"}
       </text>
       {xTicks.map((t) => (
         <text key={`x${t}`} x={x(t)} y={H - PAD.bottom + 18} className="fill-ink-400" fontSize={12} textAnchor="middle">
@@ -315,7 +352,7 @@ function CurveChart({
         {axis === "cost" ? "cost per file (API prices)" : "tokens per file"}
       </text>
       <text x={12} y={PAD.top + innerH / 2} className="fill-ink-300" fontSize={12} textAnchor="middle" transform={`rotate(-90 12 ${PAD.top + innerH / 2})`}>
-        quality
+        {metric === "overall" ? "overall score" : "bugs caught"}
       </text>
 
       {main.lines.map((line, index) =>
@@ -409,7 +446,7 @@ function CurveChart({
               role="button"
               tabIndex={0}
               aria-pressed={activePoint}
-              aria-label={`${name}: quality ${level.quality} at ${fmt(at(level))}${unit}, ${level.runs} run${level.runs === 1 ? "" : "s"}${isBest ? ", best value" : ""}`}
+              aria-label={`${name}: ${metric === "overall" ? "overall" : "quality"} ${level.quality} at ${fmt(at(level))}${unit}, ${level.runs} run${level.runs === 1 ? "" : "s"}${isBest ? ", best value" : ""}`}
               className="cursor-pointer [&:focus-visible>circle:first-child]:stroke-white"
               style={{ outline: "none" }}
               onClick={() => onPick(s.model, level.name)}
@@ -465,12 +502,15 @@ function CurveChart({
   );
 }
 
-/** One sentence on the cheapest way to the top quality, against the dearest one there. */
+/** One sentence on the cheapest way to the top score, against the dearest one there. */
 function BestValueNote({ best, onPick }: { best: Best; onPick: (model: string, level: string) => void }) {
   const price = (p: Best["cheapest"]) =>
     best.by === "cost" && p.cost_usd ? formatCost(p.cost_usd) : `${formatTokens(p.tokens)} tokens`;
+  const overall = best.metric === "overall";
+  const score = (p: Best["cheapest"]) => (overall ? p.overall ?? p.quality : p.quality);
   const cheap = best.cheapest;
   const dear = best.dearest;
+  const alt = best.cheaper;
   return (
     <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300/40 bg-amber-300/10 px-3 py-2 text-sm">
       <p className="min-w-0 text-ink-100">
@@ -478,20 +518,25 @@ function BestValueNote({ best, onPick }: { best: Best; onPick: (model: string, l
         <strong className="text-white">
           {cheap.model} {cheap.level}
         </strong>{" "}
-        reaches {cheap.quality} for <strong className="text-white">{price(cheap)}</strong>
+        reaches {overall ? "an overall score of " : ""}
+        {score(cheap)} for <strong className="text-white">{price(cheap)}</strong>
         {dear ? (
           <>
-            . {dear.model} {dear.level} gets {dear.quality} for {price(dear)}
+            . {dear.model} {dear.level} gets {score(dear)} for {price(dear)}
             {best.times ? (
               <>
                 , <strong className="text-amber-200">{best.times}× {best.by === "cost" ? "the price" : "the tokens"}</strong>
               </>
             ) : null}
-            .
           </>
-        ) : (
-          "."
-        )}
+        ) : null}
+        .
+        {alt ? (
+          <>
+            {" "}
+            For half the price or less: {alt.model} {alt.level}, {score(alt)} for {price(alt)}.
+          </>
+        ) : null}
       </p>
       <button
         type="button"
@@ -501,6 +546,49 @@ function BestValueNote({ best, onPick }: { best: Best; onPick: (model: string, l
         Pick it
       </button>
     </div>
+  );
+}
+
+/** The parts of the overall score at the picked model and level, as bars with their weights. */
+function ScoreParts({
+  parts,
+  components,
+  overall,
+  title
+}: {
+  parts: { id: string; title: string; weight: number }[];
+  components: Record<string, number> | null | undefined;
+  overall: number | null | undefined;
+  title: string;
+}) {
+  if (!components) return null;
+  return (
+    <Card title={title}>
+      <p className="mb-3 text-sm text-ink-300">
+        Overall <strong className="text-white">{overall ?? "-"}</strong>: the weighted mean of the parts that were
+        measured. Parts that need the code&apos;s fixed version (cementing a real bug, real doubts) show only when it was
+        given with <code>--fixed</code>.
+      </p>
+      <ul className="grid gap-2">
+        {parts.map((part) => {
+          const value = components[part.id];
+          const measured = value !== null && value !== undefined;
+          return (
+            <li key={part.id} className="grid grid-cols-[minmax(0,15rem)_1fr_3rem] items-center gap-3 text-sm">
+              <span className="truncate text-ink-200">
+                {part.title} <span className="text-xs text-ink-500">×{part.weight}</span>
+              </span>
+              <span className="h-2 overflow-hidden rounded-full bg-white/10" aria-hidden>
+                {measured ? <span className="block h-full rounded-full bg-brand-400" style={{ width: `${Math.max(0, Math.min(100, value))}%` }} /> : null}
+              </span>
+              <span className={`text-right tabular-nums ${measured ? "text-white" : "text-ink-500"}`}>
+                {measured ? value : "n/a"}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
   );
 }
 
@@ -520,6 +608,7 @@ export function TestWritingPage() {
   const [pickedModel, setPickedModel] = useState<string | null>(null);
   const [zoom, setZoom] = useState(true);
   const [pickedAxis, setPickedAxis] = useState<Axis | null>(null);
+  const [pickedMetric, setPickedMetric] = useState<Metric | null>(null);
   const query = useQuery({
     queryKey: ["test-writing-curve", target],
     queryFn: () => apiClient.getWriteTestsCurve(target || undefined)
@@ -530,7 +619,10 @@ export function TestWritingPage() {
     onSuccess: (data) => queryClient.setQueryData(["test-writing-curve", target], data)
   });
   const data = query.data;
-  const series = useMemo(() => (data ? seriesOf(data) : []), [data]);
+  const allSeries = useMemo(() => (data ? seriesOf(data) : []), [data]);
+  const canOverall = defaultMetric(allSeries) === "overall";
+  const metric: Metric = pickedMetric ?? defaultMetric(allSeries);
+  const series = useMemo(() => onMetric(allSeries, metric), [allSeries, metric]);
   const multi = series.length > 1;
   const axis: Axis = pickedAxis ?? defaultAxis(series);
   const canCost = defaultAxis(series) === "cost";
@@ -608,8 +700,10 @@ export function TestWritingPage() {
             ) : (
               <>
                 <p className="mb-3 text-sm text-ink-300">
-                  Quality is the share of planted bugs the tests catch. Each step costs more tokens and adds less, so the
-                  curve flattens toward 100. Pick a point to see what it runs.
+                  {metric === "overall"
+                    ? "The overall score adds up bugs caught on both bars, bugs of kinds it never saw, surviving a refactor, fast and independent tests, clean test code and more (see below), so it keeps ranking models after bugs caught reaches 100."
+                    : "Bugs caught is the share of planted bugs the tests catch. Each step costs more tokens and adds less, so the curve flattens toward 100."}{" "}
+                  Pick a point to see what it runs.
                 </p>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 {multi ? (
@@ -638,6 +732,25 @@ export function TestWritingPage() {
                   <span />
                 )}
                 <div className="flex flex-wrap gap-2">
+                  {canOverall ? (
+                    <div role="radiogroup" aria-label="Score" className="flex rounded-full border border-white/15 p-0.5 text-xs font-semibold">
+                      {(["overall", "quality"] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          role="radio"
+                          aria-checked={metric === m}
+                          onClick={() => setPickedMetric(m)}
+                          className={[
+                            "rounded-full px-3 py-0.5",
+                            metric === m ? "bg-white/15 text-white" : "text-ink-300 hover:text-white"
+                          ].join(" ")}
+                        >
+                          {m === "overall" ? "Overall score" : "Bugs caught"}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
                   {canCost ? (
                     <div role="radiogroup" aria-label="X axis" className="flex rounded-full border border-white/15 p-0.5 text-xs font-semibold">
                       {(["cost", "tokens"] as const).map((a) => (
@@ -667,7 +780,7 @@ export function TestWritingPage() {
                   </button>
                 </div>
                 </div>
-                {multi && best ? (
+                {multi && best && (best.metric ?? "quality") === metric ? (
                   <BestValueNote
                     best={best}
                     onPick={(model, level) => {
@@ -686,7 +799,8 @@ export function TestWritingPage() {
                   }}
                   zoom={zoom}
                   axis={axis}
-                  best={best}
+                  best={best?.metric === metric || (!best?.metric && metric === "quality") ? best : null}
+                  metric={metric}
                 />
                 <p className="mt-2 text-xs text-ink-400">
                   {data.runs} run{data.runs === 1 ? "" : "s"}
@@ -727,7 +841,7 @@ export function TestWritingPage() {
                 </div>
                 {measured ? (
                   <p className="text-sm text-ink-200">
-                    Median quality <strong className="text-white">{measured.quality}</strong> for{" "}
+                    Median {metric === "overall" ? "overall score" : "bugs caught"} <strong className="text-white">{measured.quality}</strong> for{" "}
                     <strong className="text-white">{formatTokens(measured.tokens)}</strong> tokens over {measured.runs} run
                     {measured.runs === 1 ? "" : "s"}
                     {measured.cost_usd ? `, about $${measured.cost_usd.toFixed(2)} at API prices` : ""}.
@@ -778,6 +892,13 @@ export function TestWritingPage() {
             </div>
           </Card>
 
+          <ScoreParts
+            parts={data.score_parts ?? []}
+            components={allSeries.find((x) => x.model === activeModel)?.levels.find((l) => l.name === current)?.components}
+            overall={allSeries.find((x) => x.model === activeModel)?.levels.find((l) => l.name === current)?.overall}
+            title={`What the score is made of${multi ? `: ${activeModel} ${current}` : `: ${current}`}`}
+          />
+
           {rows.length ? (
             <Card title={multi ? `What each level buys with ${activeModel}` : "What each level buys"}>
               <div className="overflow-x-auto">
@@ -788,7 +909,7 @@ export function TestWritingPage() {
                       <th className="hidden py-2 pr-3 font-medium sm:table-cell">Steps</th>
                       <th className="py-2 pr-3 text-right font-medium">Tokens</th>
                       {canCost ? <th className="py-2 pr-3 text-right font-medium">Cost</th> : null}
-                      <th className="py-2 pr-3 text-right font-medium">Quality</th>
+                      <th className="py-2 pr-3 text-right font-medium">{metric === "overall" ? "Overall" : "Bugs caught"}</th>
                       <th className="py-2 text-right font-medium" title="Quality points gained per 10k extra tokens">
                         Gain per 10k
                       </th>

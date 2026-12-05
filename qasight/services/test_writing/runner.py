@@ -26,11 +26,22 @@ from pathlib import Path
 
 PLUGIN_MODULE = "qasight_tw_probe"
 REPORT_ENV = "QASIGHT_TW_REPORT"
+ORDER_ENV = "QASIGHT_TW_ORDER"
 _PLUGIN_SOURCE = """
 import json
 import os
+import random
 
 _RESULTS = {}
+_DURATIONS = {}
+
+
+def pytest_collection_modifyitems(session, config, items):
+    order = os.environ.get("QASIGHT_TW_ORDER", "")
+    if order == "reverse":
+        items.reverse()
+    elif order.startswith("shuffle:"):
+        random.Random(order).shuffle(items)
 
 
 def _keep(nodeid, status, message):
@@ -42,6 +53,7 @@ def _keep(nodeid, status, message):
 def pytest_runtest_logreport(report):
     xfail = hasattr(report, "wasxfail")
     if report.when == "call":
+        _DURATIONS[report.nodeid] = float(getattr(report, "duration", 0.0) or 0.0)
         if xfail:
             status = "xfailed" if report.skipped else "xpassed"
         else:
@@ -63,7 +75,9 @@ def pytest_collectreport(report):
 
 def pytest_sessionfinish(session, exitstatus):
     with open(os.environ["QASIGHT_TW_REPORT"], "w", encoding="utf-8") as handle:
-        json.dump({"exitstatus": int(exitstatus), "results": _RESULTS}, handle)
+        json.dump(
+            {"exitstatus": int(exitstatus), "results": _RESULTS, "durations": _DURATIONS}, handle
+        )
 """
 
 PASSING = frozenset({"passed"})
@@ -90,6 +104,8 @@ class RunResult:
     output: str = ""
     timed_out: bool = False
     reported: bool = True
+    # Seconds each test's call phase took.
+    durations: dict[str, float] = field(default_factory=dict)
 
     def passing(self) -> list[TestOutcome]:
         return [o for o in self.outcomes if o.status in PASSING]
@@ -137,9 +153,10 @@ class Runner:
     def __exit__(self, *exc: object) -> None:
         self.close()
 
-    def _env(self, report: Path) -> dict[str, str]:
+    def _env(self, report: Path, order: str = "") -> dict[str, str]:
         env = dict(os.environ)
         env[REPORT_ENV] = str(report)
+        env[ORDER_ENV] = order
         env.pop("PYTHONDONTWRITEBYTECODE", None)
         env["PYTHONPYCACHEPREFIX"] = str(self.tmp / "pyc")
         env["PYTHONPATH"] = os.pathsep.join(
@@ -173,6 +190,7 @@ class Runner:
         first_failure: bool = False,
         timeout_s: float | None = None,
         prefix: Sequence[str] = ("-m", "pytest"),
+        order: str = "",
     ) -> RunResult:
         self._runs += 1
         self._forget_volatile()
@@ -187,7 +205,7 @@ class Runner:
             completed = subprocess.run(  # nosec: B603 - fixed argv, shell=False
                 command,
                 cwd=self.root,
-                env=self._env(report),
+                env=self._env(report, order),
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -207,6 +225,9 @@ class Runner:
         except (OSError, ValueError):
             result.reported = False
             return result
+        result.durations = {
+            str(k): float(v) for k, v in (data.get("durations") or {}).items() if v is not None
+        }
         for nodeid, entry in (data.get("results") or {}).items():
             result.outcomes.append(
                 TestOutcome(nodeid, str(entry.get("status")), str(entry.get("message") or ""))

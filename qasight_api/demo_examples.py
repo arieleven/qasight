@@ -257,7 +257,7 @@ def example_releases() -> Iterator[bool]:
         releases._runs_by_release = original  # type: ignore[assignment]
 
 
-def example_test_writing_records() -> list[dict[str, Any]]:
+def example_test_writing_records() -> list[dict[str, Any]]:  # noqa: PLR0914 - one table
     """Made-up ``qasight write-tests`` runs for the demo's cost and quality curves.
 
     The demo builds without a model, so it has no runs of its own. Three models and
@@ -268,6 +268,8 @@ def example_test_writing_records() -> list[dict[str, Any]]:
     model sits far to the left at the same quality.
     """
     # (target, baseline, [(tokens, quality, cost_usd) at write, review, bug-hunt, raise-bar])
+    from qasight.services.test_writing.assess import overall as overall_score
+
     shapes: dict[str, tuple[tuple[str, float, list[tuple[int, float, float]]], ...]] = {
         "haiku (example)": (
             ("app/cart.py", 18.0, [(14_200, 72.0, 0.005), (41_500, 81.0, 0.015),
@@ -294,6 +296,15 @@ def example_test_writing_records() -> list[dict[str, Any]]:
                                       (354_000, 97.0, 4.97), (420_000, 100.0, 5.9)]),
         ),
     }  # fmt: skip
+    # Made-up parts of the overall score per model: (unseen gap, refactor, first, code, lean).
+    # The stronger models write tests that survive refactors and read better, so the overall
+    # score keeps ranking them after bugs caught tops out at 100.
+    profiles = {
+        "haiku (example)": (14.0, 72.0, 93.0, 70.0, 80.0),
+        "haiku+sonnet (example)": (9.0, 80.0, 94.0, 74.0, 84.0),
+        "sonnet (example)": (6.0, 90.0, 96.0, 86.0, 88.0),
+        "opus (example)": (4.0, 93.0, 96.0, 90.0, 90.0),
+    }
     records: list[dict[str, Any]] = []
     index = 0
     for model, runs in shapes.items():
@@ -304,6 +315,17 @@ def example_test_writing_records() -> list[dict[str, Any]]:
             for level, (tokens, quality, cost) in zip(
                 ("write", "review", "bug-hunt", "raise-bar"), points, strict=True
             ):
+                gap, refactor, first, code, lean = profiles[model]
+                components: dict[str, float | None] = {
+                    "strength": round(quality * 0.95, 1),
+                    "unseen": round(max(0.0, quality - gap - 10), 1),
+                    "refactor": refactor,
+                    "lock_in": None,
+                    "first": first,
+                    "code": code,
+                    "lean": lean,
+                    "doubts": None,
+                }
                 listed.append(
                     {
                         "after": level,
@@ -311,6 +333,8 @@ def example_test_writing_records() -> list[dict[str, Any]]:
                         "tokens": tokens,
                         "quality": quality,
                         "cost_usd": cost,
+                        "overall": overall_score(components),
+                        "components": components,
                     }
                 )
             records.append(
