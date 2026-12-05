@@ -1178,6 +1178,7 @@ qasight test-bench split bugsinpy                  # the frozen tune and held-ou
 qasight test-bench run bugsinpy --model haiku --quality review --limit 10
 qasight test-bench run bugsinpy --solver pynguin   # the no-model baseline
 qasight test-bench run bugsinpy --solver claude-code --model sonnet   # plain Claude Code agent
+qasight test-bench run bugsinpy --solver saved --from bench-results/bugsinpy-tune-claude-code-...  # rescore, no model
 qasight test-bench run bugsinpy --split holdout --model haiku+sonnet   # counted look
 qasight test-bench report bench-results/           # detection with 95% intervals, paired tests
 qasight test-bench kept                            # write-tests tests still in git, by model
@@ -1188,10 +1189,10 @@ qasight test-bench kept                            # write-tests tests still in 
 | `check SUITE [--id ID] [--limit N] [--split tune\|holdout\|all] [--all]` | Runs each task's developer test with no model, on the tune side by default. `--limit` (here and in `run`) takes tasks from each project in turn, so a sample isn't one project. Tasks that pass join the checked list in `~/.cache/qasight/bench/<suite>-validated.json` (`QASIGHT_BENCH_CACHE`). Exit `1` when none pass |
 | `split SUITE [--freeze] [--dir]` | Shows the frozen split. `--freeze` draws it once, whole projects per side, about 30% held out, and refuses to redraw |
 | `run SUITE --split tune\|holdout` | Default `tune`. `holdout` is logged per score version; after 3 looks it needs `--extra-look` |
-| `--solver qasight\|claude-code\|coverup\|pynguin\|gold` | Every `write-tests` engine: our pipeline (`--quality`, `--model`, `--provider`, `--drafts` as in `write-tests`), the Claude Code agent (`--model`), CoverUp (`--coverup PATH`, `--model`, its own API key), Pynguin (`--pynguin PATH`), or the developers' tests as the ceiling. Rows are labelled `solver:model` |
+| `--solver qasight\|claude-code\|coverup\|pynguin\|gold\|saved` | `saved --from RUN_FOLDER` scores one earlier run's kept tests again with no model call, so an old run gains today's metrics. Every `write-tests` engine: our pipeline (`--quality`, `--model`, `--provider`, `--drafts` as in `write-tests`), the Claude Code agent (`--model`), CoverUp (`--coverup PATH`, `--model`, its own API key), Pynguin (`--pynguin PATH`), or the developers' tests as the ceiling. Rows are labelled `solver:model` |
 | `--id`, `--limit`, `--epochs` | Pick tasks (must be in the split), cap them, repeat each one |
 | `--unchecked` | Also run tasks that never passed `check` (not for reporting) |
-| `--no-mutation`, `--no-assess` | Skip mutmut, or skip our overall score |
+| `--no-mutation`, `--no-assess` | Skip mutmut, or skip our overall score. Projects older than Python 3.10 get mutmut 2.5.1 (through `uvx`, or `QASIGHT_MUTMUT2`), which runs the tests as a command, so it works inside a BugsInPy container; its score is reported as tool `mutmut2` and never averaged with mutmut 3's |
 | `--out DIR` | Results folder (default `bench-results/`): `rows.jsonl`, `summary.json`, `tests/`, and Inspect logs in `inspect/` (`inspect view --log-dir`) |
 | `report PATH` | Summary of saved rows: per solver, detected with a Wilson 95% interval, mutmut and coverage means, our score as a guide, cost; McNemar's exact test for solvers on the same tasks |
 | `kept` | Tests that `write-tests` wrote and that are still in git-tracked files, as kept, edited or removed, by model |

@@ -155,8 +155,12 @@ def test_mutmut_config_replaces_the_project_section(tmp_path):
 
 def test_mutmut_missing_is_reported_not_invented(tmp_path, monkeypatch):
     monkeypatch.setattr(standard, "_mutmut_version", lambda _python: None)
+    monkeypatch.setattr(standard, "mutmut2_command", lambda: None)
     found = standard.run_mutmut(tmp_path, tmp_path / "m.py", [], python="python")
     assert found.score is None and "isn't installed" in (found.unavailable or "")
+    # mutmut 2 never scores a missing file (its notes once counted as killed mutants).
+    found = standard.run_mutmut2(tmp_path, tmp_path / "m.py", [], python="python", command=["x"])
+    assert found.score is None and found.unavailable
 
 
 # --- BugsInPy data parsing ------------------------------------------------------
@@ -362,3 +366,95 @@ def test_cli_check_skips_the_held_out_side_by_default(tmp_path, monkeypatch):
     assert checked.exit_code == 0, checked.output
     ids = {r["id"] for r in json.loads(checked.stdout)["results"]}
     assert ids and "shop-tax" not in ids  # shop-tax is held out
+
+
+def test_mutmut2_scores_projects_older_than_python_310(tmp_path, monkeypatch):
+    """mutmut 3 needs 3.10+ in the project; mutmut 2 runs the tests as a command instead."""
+    import sys
+
+    command = standard.mutmut2_command()
+    if not command:
+        pytest.skip("no mutmut 2 here (uvx or QASIGHT_MUTMUT2)")
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    source = "def add(a, b):\n    if a > 10:\n        return a + b + 1\n    return a + b\n"
+    (tmp_path / "pkg" / "calc.py").write_text(source)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_calc.py").write_text(
+        "from pkg.calc import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n"
+    )
+    found = standard.run_mutmut2(
+        tmp_path,
+        tmp_path / "pkg" / "calc.py",
+        [tmp_path / "tests" / "test_calc.py"],
+        python=sys.executable,
+        command=command,
+        timeout_s=600,
+    )
+    assert found.tool == "mutmut2" and found.unavailable is None, found
+    assert found.total >= 3 and 0 < found.killed < found.total and found.score is not None
+    assert (tmp_path / "pkg" / "calc.py").read_text() == source
+
+
+def test_measure_takes_node_ids(tmp_path, monkeypatch):
+    seen: dict = {}
+
+    class FakeRunner:
+        root = tmp_path
+        python = "python"
+        extra_args = ["-o", "addopts="]
+
+        def coverage(self, files, target):
+            seen["coverage"] = [str(f) for f in files]
+
+    def fake_mutmut(root, target, files, *, python, pytest_args):
+        seen["mutmut"] = ([str(f) for f in files], list(pytest_args))
+        return standard.MutationScore(tool="mutmut", score=50.0)
+
+    monkeypatch.setattr(standard, "run_mutmut", fake_mutmut)
+    ids = [Path("tests/test_a.py::test_x"), Path("tests/test_a.py::test_y")]
+    found = standard.measure(FakeRunner(), tmp_path / "a.py", ids, stable_runs=0)  # type: ignore[arg-type]
+    assert seen["coverage"] == ["tests/test_a.py::test_x", "tests/test_a.py::test_y"]
+    assert seen["mutmut"] == (seen["coverage"], ["-o", "addopts="])
+    assert found.mutation is not None and found.mutation.score == 50.0
+
+
+def test_saved_tests_are_rescored_without_a_model(shop_task, tmp_path):
+    from qasight.services.test_writing.bench.solve import (
+        SolveOptions,
+        run_task,
+        saved_rows,
+    )
+
+    suite, task = shop_task
+    first = run_task(
+        suite,
+        task,
+        SolveOptions(
+            solver="gold", mutation=False, assess=False, keep_tests=tmp_path / "run" / "tests"
+        ),
+    )
+    row = first.to_dict()
+    row["solver"] = "claude-code"  # an older row: no model in the label
+    (tmp_path / "run" / "rows.jsonl").write_text(json.dumps(row) + "\n")
+    rows = saved_rows(tmp_path / "run")
+    assert set(rows) == {task.id}
+    again = run_task(
+        suite, task, SolveOptions(solver="saved", mutation=False, assess=False, saved_rows=rows)
+    )
+    assert again.error is None and again.fault is not None and again.fault.detected
+    assert again.solver == "claude-code:" + tmp_path.name
+    assert again.meta["rescored_from"] == str(tmp_path / "run")
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other" / "rows.jsonl").write_text("")
+    with pytest.raises(ValueError, match="pass one run"):
+        saved_rows(tmp_path)
+
+
+def test_rows_carry_the_model_in_the_solver_label():
+    from qasight.services.test_writing.bench.solve import SolveOptions, _label
+
+    assert _label(SolveOptions(solver="claude-code", agent_model="haiku")) == "claude-code:haiku"
+    assert _label(SolveOptions(solver="qasight", model_label="haiku", level="review")) == (
+        "qasight:haiku:review"
+    )

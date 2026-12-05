@@ -226,6 +226,7 @@ class Runner:
         timeout_s: float | None = None,
         prefix: Sequence[str] = ("-m", "pytest"),
         order: str = "",
+        extra_env: dict[str, str] | None = None,
     ) -> RunResult:
         self._runs += 1
         self._forget_volatile()
@@ -240,7 +241,7 @@ class Runner:
             completed = subprocess.run(  # nosec: B603 - fixed argv, shell=False
                 command,
                 cwd=self.root,
-                env=self._env(report, order),
+                env={**self._env(report, order), **(extra_env or {})},
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -281,12 +282,13 @@ class Runner:
             "coverage",
             "run",
             "--branch",
-            f"--data-file={data_file}",
             f"--include={target}",
             "-m",
             "pytest",
         )
-        result = self.run(files, prefix=prefix)
+        # COVERAGE_FILE, not --data-file (coverage 6.1+): old projects pin coverage 4 or 5.
+        cov_env = {"COVERAGE_FILE": str(data_file)}
+        result = self.run(files, prefix=prefix, extra_env=cov_env)
         if not result.reported:
             return None
         try:
@@ -296,12 +298,11 @@ class Runner:
                     "-m",
                     "coverage",
                     "json",
-                    f"--data-file={data_file}",
                     "-o",
                     str(json_file),
-                    "-q",
-                ],
+                ],  # no -q: coverage 5.1 rejects it
                 cwd=self.root,
+                env={**os.environ, **cov_env},
                 capture_output=True,
                 text=True,
                 timeout=120,

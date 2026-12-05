@@ -40,7 +40,7 @@ from ..runner import Runner
 from . import evaluate
 from .tasks import BenchTask, Suite, Workspace
 
-SOLVERS = (*engines.ENGINES_BY_ID, "gold")
+SOLVERS = (*engines.ENGINES_BY_ID, "gold", "saved")
 
 
 @dataclass
@@ -61,6 +61,8 @@ class SolveOptions:
     mutation: bool = True
     assess: bool = True
     keep_tests: Path | None = None  # copy each written test file here
+    saved: Path | None = None  # "saved": a results folder whose kept tests are rescored
+    saved_rows: dict[str, dict[str, Any]] | None = None
     progress: Callable[[str], None] = field(default=lambda _m: None)
 
 
@@ -128,6 +130,43 @@ def _label(opts: SolveOptions) -> str:
     return opts.solver
 
 
+def saved_rows(folder: Path) -> dict[str, dict[str, Any]]:
+    """task id -> its row, from the one run (one rows.jsonl) under *folder*."""
+    import json
+
+    found = sorted(folder.rglob("rows.jsonl"))
+    if len(found) > 1:
+        raise ValueError(f"{folder} holds {len(found)} runs: pass one run's folder")
+    rows: dict[str, dict[str, Any]] = {}
+    for path in found:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                row = json.loads(line)
+                row["_dir"] = str(path.parent)
+                rows[str(row.get("task"))] = row
+    return rows
+
+
+def restore_saved(task: BenchTask, ws: Workspace, row: dict[str, Any]) -> tuple[list[Path], str]:
+    """Put a run's kept test files back where they were written; and the run's label.
+
+    No model is called: the same tests are scored again with today's metrics (mutmut,
+    coverage), so an old run gains the columns it lacked.
+    """
+    kept = Path(row["_dir"]) / "tests" / task.id
+    where = Path(str(row.get("tests_file") or "tests/x.py").split("::")[0]).parent
+    tests: list[Path] = []
+    for path in sorted(kept.glob("*.py")) if kept.is_dir() else []:
+        dest = ws.root / where / path.name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, dest)
+        tests.append(dest)
+    label = str(row.get("solver") or "saved")
+    if label in engines.ENGINES_BY_ID and label != "pynguin":
+        label = f"{label}:{Path(row['_dir']).parent.name}"  # older rows had no model
+    return tests, label
+
+
 def run_task(
     suite: Suite, task: BenchTask, opts: SolveOptions, split: str | None = None
 ) -> evaluate.TaskScore:
@@ -138,9 +177,7 @@ def run_task(
         task=task.id,
         group=task.group,
         split=split,
-        solver=opts.solver
-        if opts.solver != "qasight"
-        else f"qasight:{opts.model_label}:{opts.level}",
+        solver=_label(opts),
         fault=None,
         standard=None,
         overall=None,
@@ -150,7 +187,15 @@ def run_task(
         with suite.prepare(task) as ws, ws.runner() as runner:
             runner.volatile.update(ws.fixed_files)
             tests: list[Path]
-            if opts.solver == "gold":
+            if opts.solver == "saved":
+                row = (opts.saved_rows or {}).get(task.id)
+                if row is None:
+                    score.error = "not in the saved results"
+                    return score
+                tests, score.solver = restore_saved(task, ws, row)
+                info: dict[str, Any] = {}
+                score.meta["rescored_from"] = row["_dir"]
+            elif opts.solver == "gold":
                 tests, info = write_gold(ws)
                 if ws.gold_test_ids:
                     tests = [ws.root / i for i in ws.gold_test_ids]
@@ -191,11 +236,12 @@ def run_task(
                     shutil.copy2(path, keep / path.name)
             score.fault = evaluate.fault_detection(ws, runner, tests)
             ws.use("fixed")
-            if opts.standard and file_tests:
+            if opts.standard:
                 from .. import standard
 
+                # All of *tests*: gold names the developers' bug tests by node id.
                 score.standard = standard.measure(
-                    runner, ws.target, file_tests, mutation=opts.mutation, stable_runs=0
+                    runner, ws.target, tests, mutation=opts.mutation, stable_runs=0
                 ).to_dict()
             if opts.assess and file_tests:
                 score.overall = evaluate.assess_tests(

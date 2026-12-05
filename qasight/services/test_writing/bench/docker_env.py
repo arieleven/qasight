@@ -31,6 +31,7 @@ PASS_ENV: Final[tuple[str, ...]] = (
     "PYTHONPATH",
     "PYTHONPYCACHEPREFIX",
     "PYTHONHASHSEED",
+    "COVERAGE_FILE",
 )
 SETUP_TIMEOUT_S: Final[float] = 1800.0
 EXTRA_ARGS_ENV: Final[str] = "QASIGHT_BENCH_DOCKER_ARGS"
