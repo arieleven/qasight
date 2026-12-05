@@ -325,3 +325,20 @@ def test_cli_suites_split_and_check(tmp_path, monkeypatch):
     )
     assert refused.exit_code == 2
     assert "not in the tune split" in refused.output
+
+
+def test_runner_temp_folder_is_the_real_path(tmp_path, monkeypatch):
+    """macOS reaches the temp folder through a symlink; containers mount the real path."""
+    import tempfile
+
+    from qasight.services.test_writing.runner import PLUGIN_MODULE, Runner
+
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real, target_is_directory=True)
+    monkeypatch.setattr(tempfile, "tempdir", str(link))
+    with Runner(tmp_path) as runner:
+        assert runner.tmp == runner.tmp.resolve()
+        assert runner.tmp.parent == real
+        assert (runner.tmp / "plugin" / f"{PLUGIN_MODULE}.py").is_file()

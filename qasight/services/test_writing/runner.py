@@ -149,7 +149,9 @@ class Runner:
         self.python = python or sys.executable
         self.timeout_s = timeout_s
         self._tmp = tempfile.TemporaryDirectory(prefix="qasight-tw-")
-        self.tmp = Path(self._tmp.name)
+        # Resolved: on macOS /var/folders is a symlink to /private/var/folders, and a
+        # benchmark container mounts only the real path, so the plugin must live there.
+        self.tmp = Path(self._tmp.name).resolve()
         (self.tmp / "plugin").mkdir()
         (self.tmp / "plugin" / f"{PLUGIN_MODULE}.py").write_text(_PLUGIN_SOURCE, encoding="utf-8")
         self._runs = 0
