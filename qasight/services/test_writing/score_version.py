@@ -15,18 +15,21 @@ from __future__ import annotations
 import ast
 import functools
 import hashlib
+import io
+import tokenize
 from pathlib import Path
 from typing import Any, Final
 
 SCORE_VERSION: Final[str] = "2026.12.1"
 # The scoring code's fingerprint for each version this build knows.
 KNOWN: Final[dict[str, str]] = {
-    "2026.12.1": "2d11842d7e7b4c80",
+    "2026.12.1": "0c4eea38c98a2653",
 }
 SCORING_MODULES: Final[tuple[str, ...]] = ("assess.py", "mutation.py", "checks.py")
 
 
-def _strip_docstrings(tree: ast.AST) -> ast.AST:
+def _docstring_lines(tree: ast.AST) -> set[int]:
+    lines: set[int] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
             body = node.body
@@ -36,8 +39,31 @@ def _strip_docstrings(tree: ast.AST) -> ast.AST:
                 and isinstance(body[0].value, ast.Constant)
                 and isinstance(body[0].value.value, str)
             ):
-                node.body = body[1:] or [ast.Pass()]
-    return tree
+                first = body[0]
+                lines.update(range(first.lineno, (first.end_lineno or first.lineno) + 1))
+    return lines
+
+
+def normalized(source: str) -> str:
+    """The code without docstrings, comments, blank lines or trailing spaces.
+
+    Text, not an AST dump: ``ast.dump`` differs between Python versions, and
+    the fingerprint must be the same on every Python CI runs.
+    """
+    skip = _docstring_lines(ast.parse(source))
+    lines = source.splitlines()
+    cuts: dict[int, int] = {}
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type == tokenize.COMMENT:
+            cuts[token.start[0]] = token.start[1]
+    kept = []
+    for number, line in enumerate(lines, start=1):
+        if number in skip:
+            continue
+        line = line[: cuts[number]] if number in cuts else line
+        if line.strip():
+            kept.append(line.rstrip())
+    return "\n".join(kept)
 
 
 def fingerprint(folder: Path | None = None) -> str:
@@ -49,9 +75,8 @@ def fingerprint(folder: Path | None = None) -> str:
 def _fingerprint(folder: Path) -> str:
     digest = hashlib.sha256()
     for name in SCORING_MODULES:
-        tree = _strip_docstrings(ast.parse((folder / name).read_text(encoding="utf-8")))
         digest.update(name.encode())
-        digest.update(ast.dump(tree, annotate_fields=False, include_attributes=False).encode())
+        digest.update(normalized((folder / name).read_text(encoding="utf-8")).encode())
     return digest.hexdigest()[:16]
 
 
