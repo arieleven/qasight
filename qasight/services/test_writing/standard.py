@@ -37,6 +37,10 @@ from .runner import PASSING, Runner
 
 STABLE_RUNS: Final[int] = 5
 MUTMUT_TIMEOUT_S: Final[float] = 3600.0  # TestGenEval's cap per mutation run
+# mutmut 3 imports pytest in-process, so it needs Python 3.10+ in the project. Older
+# projects (BugsInPy runs 3.6 to 3.8) get mutmut 2, which runs the tests as a command.
+MUTMUT2_ENV: Final[str] = "QASIGHT_MUTMUT2"
+MUTMUT2_VERSION: Final[str] = "2.5.1"
 _SKIP_COPY: Final[frozenset[str]] = frozenset(
     {".git", "mutants", "__pycache__", ".venv", "venv", ".tox", ".mypy_cache", ".pytest_cache"}
 )
@@ -204,6 +208,7 @@ def run_mutmut(
     python: str,
     timeout_s: float = MUTMUT_TIMEOUT_S,
     max_children: int | None = None,
+    pytest_args: Sequence[str] = (),
 ) -> MutationScore:
     """Run mutmut on *target* with *tests* in a scratch copy of *root*.
 
@@ -214,11 +219,18 @@ def run_mutmut(
 
     version = _mutmut_version(python)
     if not version:
+        legacy = mutmut2_command()
+        if legacy:
+            return run_mutmut2(
+                root, target, tests, python=python, command=legacy,
+                pytest_args=pytest_args, timeout_s=timeout_s,
+            )  # fmt: skip
         return MutationScore(
             tool="mutmut",
             score=None,
             unavailable="mutmut isn't installed for this interpreter (pip install mutmut; "
-            "it needs Python 3.10+)",
+            "it needs Python 3.10+), and no mutmut 2 for older projects (uvx or "
+            f"{MUTMUT2_ENV})",
         )
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="qasight-mutmut-") as scratch:
@@ -289,6 +301,115 @@ def run_mutmut(
     )
 
 
+def mutmut2_command() -> list[str] | None:
+    """mutmut 2 for projects older than Python 3.10: ``$QASIGHT_MUTMUT2``, else uvx."""
+    configured = os.environ.get(MUTMUT2_ENV, "").strip()
+    if configured:
+        return configured.split()
+    uvx = shutil.which("uvx")
+    if uvx:
+        return [uvx, "--from", f"mutmut=={MUTMUT2_VERSION}", "mutmut"]
+    return None
+
+
+def _mutmut2_ids(command: list[str], status: str, work: Path, env: dict[str, str]) -> int:
+    done = subprocess.run(  # nosec: B603 - fixed argv, shell=False
+        [*command, "result-ids", status],
+        cwd=work,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    # Only the ids: mutmut also prints notes ("mutmut cache is out of date...").
+    return sum(1 for word in done.stdout.split() if word.isdigit()) if done.returncode == 0 else 0
+
+
+def run_mutmut2(
+    root: Path,
+    target: Path,
+    tests: Sequence[Path],
+    *,
+    python: str,
+    command: list[str],
+    pytest_args: Sequence[str] = (),
+    timeout_s: float = MUTMUT_TIMEOUT_S,
+) -> MutationScore:
+    """mutmut 2 on *target*: it runs ``python -m pytest TESTS`` per mutant, so *python*
+    can be any interpreter, a benchmark container's included. Its operators differ from
+    mutmut 3's, so the score is reported as tool ``mutmut2`` and never mixed with it."""
+    import shlex
+    import time
+
+    if not tests or not target.is_file():
+        return MutationScore(
+            tool="mutmut2", score=None, version=MUTMUT2_VERSION,
+            unavailable="no tests or no target file to mutate",
+        )  # fmt: skip
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="qasight-mutmut2-") as scratch:
+        work = Path(scratch).resolve() / "project"  # macOS: /var is a symlink
+        _copy_project(root, work)
+        rel_target = target.resolve().relative_to(root.resolve()).as_posix()
+        rel_tests = [str(t.resolve().relative_to(root.resolve())) for t in tests]
+        runner = shlex.join(
+            [python, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", *pytest_args, *rel_tests]
+        )
+        # The copy must win over an editable install of the original checkout.
+        env = dict(os.environ, PYTHONPATH=str(work))
+        args = [*command, "run", "--paths-to-mutate", rel_target, "--runner", runner]
+        tests_dir = rel_tests[0].split("/")[0] if rel_tests and "/" in rel_tests[0] else "."
+        args += ["--tests-dir", tests_dir, "--no-progress"]
+        try:
+            done = subprocess.run(  # nosec: B603 - fixed argv, shell=False
+                args,
+                cwd=work,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout_s,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return MutationScore(
+                tool="mutmut2",
+                score=None,
+                version=MUTMUT2_VERSION,
+                unavailable=f"mutmut 2 took longer than {int(timeout_s)} s",
+            )
+        counts = {
+            s: _mutmut2_ids(command, s, work, env)
+            for s in ("killed", "survived", "timeout", "suspicious", "skipped", "untested")
+        }
+    total = sum(counts.values())
+    if not total:
+        tail = (done.stdout + done.stderr).strip().splitlines()[-3:]
+        return MutationScore(
+            tool="mutmut2",
+            score=None,
+            version=MUTMUT2_VERSION,
+            unavailable="mutmut 2 made no mutants: " + " / ".join(tail)[:300],
+        )
+    stats = {"total": total, "killed": counts["killed"], "timeout": counts["timeout"],
+             "skipped": counts["skipped"] + counts["untested"]}  # fmt: skip
+    return MutationScore(
+        tool="mutmut2",
+        score=mutation_score(stats),
+        killed=counts["killed"],
+        survived=counts["survived"],
+        timeout=counts["timeout"],
+        skipped=counts["skipped"],
+        suspicious=counts["suspicious"],
+        no_tests=counts["untested"],
+        total=total,
+        version=MUTMUT2_VERSION,
+        seconds=round(time.monotonic() - started, 1),
+    )
+
+
 def measure(
     runner: Runner,
     target: Path,
@@ -297,11 +418,19 @@ def measure(
     mutation: bool = True,
     stable_runs: int = STABLE_RUNS,
 ) -> StandardMetrics:
-    """All standard metrics for *tests* against *target*."""
+    """All standard metrics for *tests* against *target*.
+
+    *tests* may be pytest node ids (``tests/test_x.py::test_a``): every metric runs just
+    those, so a failing neighbour in the same file doesn't spoil mutation's clean run.
+    """
     return StandardMetrics(
         coverage=measure_coverage(runner, tests, target),
         mutation=(
-            run_mutmut(runner.root, target, tests, python=runner.python) if mutation else None
+            run_mutmut(
+                runner.root, target, tests, python=runner.python, pytest_args=runner.extra_args
+            )
+            if mutation
+            else None
         ),
         stability=stability(runner, tests, stable_runs) if stable_runs > 0 else None,
     )

@@ -218,7 +218,12 @@ def run(  # noqa: PLR0913 - one option per knob
     suite_name: str = typer.Argument(..., metavar="SUITE"),
     split_name: str = typer.Option("tune", "--split", help="tune (default) or holdout."),
     solver: str = typer.Option(
-        "qasight", "--solver", help="qasight, claude-code, coverup, pynguin or gold."
+        "qasight",
+        "--solver",
+        help="qasight, claude-code, coverup, pynguin, gold, or saved (rescore --from).",
+    ),
+    saved: Path = typer.Option(
+        None, "--from", help="saved: a results folder whose kept tests are scored again."
     ),
     quality: str = typer.Option("review", "--quality", help="Pipeline level (qasight solver)."),
     model: str = typer.Option(None, "--model", help="haiku, sonnet, opus or writer+hunter."),
@@ -268,6 +273,17 @@ def run(  # noqa: PLR0913 - one option per knob
         side_ids = list(ids)
     validated = {k for k, v in _validated(suite.name).items() if v.get("ok")}
     tasks = [t for t in suite.tasks() if t.id in side_ids and (unchecked or t.id in validated)]
+    rows_saved = None
+    if solver == "saved":
+        from qasight.services.test_writing.bench.solve import saved_rows
+
+        if saved is None or not saved.is_dir():
+            raise _fail("--solver saved needs --from RESULTS_FOLDER", as_json)
+        try:
+            rows_saved = saved_rows(saved)
+        except ValueError as exc:
+            raise _fail(str(exc), as_json) from None
+        tasks = [t for t in tasks if t.id in rows_saved]
     tasks = _spread(tasks, limit)
     if not tasks:
         raise _fail(
@@ -317,6 +333,8 @@ def run(  # noqa: PLR0913 - one option per knob
         mutation=not no_mutation,
         assess=not no_assess,
         keep_tests=run_dir / "tests",
+        saved=saved,
+        saved_rows=rows_saved,
         progress=_progress,
     )
     try:

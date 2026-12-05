@@ -29,6 +29,12 @@ Free tools already write strong tests. Plain Claude Code with Opus 5.5 scores 87
 - The headline comparison is engines on the held-out split; our pipeline earns a place only where it beats plain Claude Code there. Gaps found that way are what QASight builds next.
 - A new engine is an `Engine` entry, a function returning `EngineRun`, and a branch in `_run_engine` and `bench/solve.py`.
 
+## First run (2026-12-05, tune split, 12 BugsInPy bugs from tqdm and thefuck)
+
+- Developers' tests: 12 of 12 detected (the ceiling).
+- Claude Code + Haiku: 5 of 12 (95% interval 19 to 68%) at 95.6% line and 89.9% branch coverage, overall 80, $0.32. High coverage and a good internal score still missed 7 real bugs, which is why detection is the headline.
+- The run exposed bench gaps fixed in the same day: the macOS temp-folder symlink, `check` picking held-out bugs, no mutation score before Python 3.10 (now mutmut 2), coverage 5 flags, no coverage for node-id tests, and labels without the model.
+
 ## Next
 
 - Run the engines on the checked BugsInPy tune bugs (on the Mac, after asking: model runs share the plan's usage limit).
