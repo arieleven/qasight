@@ -144,6 +144,7 @@ nav:
       - Agent-Ready Failures: Specs & ADRs/Agent-Ready Failures and Evidence Checks - 2026-11-28.md
       - Agent Trust Checks: Specs & ADRs/Agent Trust Checks - 2026-12-04.md
       - "Test-Writing Pipeline and Quality Curve": Specs & ADRs/Test-Writing Pipeline and Quality Curve - 2026-12-04.md
+      - Mixed Models and Raise the Bar: Specs & ADRs/Mixed Models and Raise the Bar - 2026-12-05.md
       - Affected Test Selection: Specs & ADRs/Affected Test Selection - 2026-10-30.md
       - Resource Pools and Leases: Specs & ADRs/Resource Pools and Leases - 2026-10-26.md
       - Resource Lifecycle Hooks: Specs & ADRs/Resource Lifecycle Hooks - 2026-10-26.md

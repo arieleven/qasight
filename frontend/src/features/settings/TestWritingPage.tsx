@@ -9,7 +9,10 @@ import { SettingsTabs } from "./SettingsTabs";
 type Level = WriteTestsCurve["levels"][number];
 type Fit = NonNullable<WriteTestsCurve["fit"]>;
 type Line = WriteTestsCurve["lines"][number];
-type LevelName = "write" | "review" | "bug-hunt";
+type LevelName = "write" | "review" | "bug-hunt" | "raise-bar";
+type Best = NonNullable<WriteTestsCurve["best"]>;
+/** What the x axis measures: API-price dollars (shows the gap between models) or tokens. */
+export type Axis = "cost" | "tokens";
 
 /** One model's curve (or every run's, when only one model was used). */
 export type Series = {
@@ -71,6 +74,25 @@ function useChartWidth(): number {
 }
 const PAD = { top: 18, right: 22, bottom: 40, left: 44 };
 
+export function formatCost(usd: number): string {
+  if (usd <= 0) return "$0";
+  if (usd < 0.01) return `$${Number(usd.toPrecision(1))}`;
+  if (usd < 10) return `$${usd.toFixed(2)}`;
+  return `$${Math.round(usd)}`;
+}
+
+/** The x value of a level or run point on *axis* (null when a cost wasn't reported). */
+export function xValue(point: { tokens: number; cost_usd?: number | null }, axis: Axis): number | null {
+  if (axis === "tokens") return point.tokens;
+  return point.cost_usd !== null && point.cost_usd !== undefined && point.cost_usd > 0 ? point.cost_usd : null;
+}
+
+/** Cost when every measured level of every series has one; tokens otherwise. */
+export function defaultAxis(series: Series[]): Axis {
+  const levels = series.flatMap((s) => s.levels.filter((l) => l.standard && l.quality !== null && l.quality !== undefined));
+  return levels.length > 0 && levels.every((l) => xValue(l, "cost") !== null) ? "cost" : "tokens";
+}
+
 export function formatTokens(tokens: number): string {
   if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
   if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}k`;
@@ -99,7 +121,7 @@ export function tokenTicks(max: number, counts: number[]): number[] {
 }
 
 function isLevelName(name: string): name is LevelName {
-  return name === "write" || name === "review" || name === "bug-hunt";
+  return name === "write" || name === "review" || name === "bug-hunt" || name === "raise-bar";
 }
 
 type View = { yMin: number; yTicks: number[]; logX: boolean; tMin: number };
@@ -118,23 +140,28 @@ export function zoomedView(qualities: number[], tokens: number[], maxTokens: num
   const yMin = Math.max(0, Math.floor(raw / step) * step);
   const yTicks: number[] = [];
   for (let t = yMin; t <= 100 + 1e-9; t += step) yTicks.push(Math.round(t * 10) / 10);
-  const cheapest = Math.max(1, Math.min(...tokens.filter((t) => t > 0)));
-  const tMin = 10 ** Math.floor(Math.log10(cheapest * 0.7));
+  // Tokens are whole numbers, but a cost axis goes down to fractions of a cent.
+  const positive = tokens.filter((t) => t > 0);
+  const cheapest = positive.length ? Math.min(...positive) : 1;
+  // The largest 1-2-5 step under the cheapest point, so the axis has no empty decade.
+  const under = cheapest * 0.7;
+  const decade = 10 ** Math.floor(Math.log10(under));
+  const tMin = [5, 2, 1].map((m) => m * decade).find((t) => t <= under) ?? decade;
   const logX = Number.isFinite(cheapest) && maxTokens / tMin > 3;
   return { yMin, yTicks, logX, tMin };
 }
 
 /** 1-2-5 ticks between *min* and *max* on a log scale, at most about *count* of them. */
 export function logTicks(min: number, max: number, count: number): number[] {
-  const all: number[] = [];
+  const all: { t: number; m: number }[] = [];
   for (let e = Math.floor(Math.log10(min)); 10 ** e <= max; e++) {
     for (const m of [1, 2, 5]) {
-      const t = m * 10 ** e;
-      if (t >= min && t <= max) all.push(t);
+      const t = Number((m * 10 ** e).toPrecision(6));
+      if (t >= min && t <= max) all.push({ t, m });
     }
   }
-  if (all.length <= count) return all;
-  return all.filter((t) => String(t).startsWith("1"));
+  if (all.length <= count) return all.map((a) => a.t);
+  return all.filter((a) => a.m === 1).map((a) => a.t);
 }
 
 /**
@@ -150,34 +177,44 @@ function CurveChart({
   active,
   picked,
   onPick,
-  zoom
+  zoom,
+  axis,
+  best
 }: {
   series: Series[];
   active: string;
   picked: string;
   onPick: (model: string, level: string) => void;
   zoom: boolean;
+  axis: Axis;
+  best: Best | null;
 }) {
   const W = useChartWidth();
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
   const multi = series.length > 1;
   const main = series.find((s) => s.model === active) ?? series[0];
+  const fmt = axis === "cost" ? formatCost : formatTokens;
+  const unit = axis === "cost" ? "" : " tokens";
+  const xs = (values: (number | null)[]) => values.filter((v): v is number => v !== null);
   const maxTokens = niceMax(
     Math.max(
-      ...series.flatMap((s) => s.levels.map((l) => l.tokens)),
-      ...main.lines.flatMap((line) => line.points.map((p) => p.tokens)),
-      1
+      ...xs(series.flatMap((s) => s.levels.map((l) => xValue(l, axis)))),
+      ...xs(main.lines.flatMap((line) => line.points.map((p) => xValue(p, axis)))),
+      axis === "cost" ? 0.01 : 1
     ) * 1.08
   );
-  const measuredOf = (s: Series) => s.levels.filter((l) => l.quality !== null && l.quality !== undefined);
+  // On the cost axis a level without a reported cost can't be placed, so it is left out.
+  const measuredOf = (s: Series) =>
+    s.levels.filter((l) => l.quality !== null && l.quality !== undefined && xValue(l, axis) !== null);
+  const at = (l: { tokens: number; cost_usd?: number | null }) => xValue(l, axis) as number;
   const levelPoints = series.flatMap((s) => measuredOf(s).filter((l) => l.standard));
   // Zoomed: quality from just under the lowest level to 100, tokens on a log scale, so the
   // differences between levels and models fill the chart. The existing-tests point (0 tokens,
   // usually far below) becomes a marker at the bottom-left corner.
   const view = zoomedView(
     zoom ? levelPoints.map((l) => l.quality as number) : [],
-    zoom ? levelPoints.map((l) => l.tokens) : [],
+    zoom ? levelPoints.map(at) : [],
     maxTokens
   );
   const x = (t: number) =>
@@ -203,7 +240,9 @@ function CurveChart({
   );
   const xTicks = view.logX
     ? logTicks(view.tMin, maxTokens, W === NARROW ? 4 : 7)
-    : tokenTicks(maxTokens, W === NARROW ? [3, 2] : [5, 4, 6, 3, 2]);
+    : axis === "cost"
+      ? Array.from({ length: 5 }, (_, i) => (i * maxTokens) / 4)
+      : tokenTicks(maxTokens, W === NARROW ? [3, 2] : [5, 4, 6, 3, 2]);
   const yTicks = view.yTicks;
   const baselineHidden = main.baseline !== null && (view.logX || main.baseline < view.yMin);
   const describe = series
@@ -212,22 +251,30 @@ function CurveChart({
         (multi ? `${s.model}: ` : "") +
         measuredOf(s)
           .filter((l) => l.standard)
-          .map((l) => `${l.name} ${l.quality} at ${formatTokens(l.tokens)} tokens`)
+          .map((l) => `${l.name} ${l.quality} at ${fmt(at(l))}${unit}`)
           .join(", ")
     )
     .join("; ");
   const order = [...series.filter((s) => s.model !== main.model), main];
-  // Level labels sit under their points; when two points are close, the later label drops a row.
-  const labelRows = new Map<string, number>();
-  let lastX = -Infinity;
-  let row = 0;
+  // Level labels sit above and to the left of their points (the curves rise to the right, so
+  // that corner is free); near the left edge they go below and to the right. A label that
+  // would overlap one already placed moves a row further out until it is clear.
+  const labels = new Map<string, { x: number; y: number; anchor: "start" | "end" }>();
+  const placed: { x0: number; x1: number; y: number }[] = [];
+  const labelW = W === NARROW ? 80 : 110;
   for (const level of measuredOf(main)
     .filter((l) => l.standard)
-    .sort((a, b) => a.tokens - b.tokens)) {
-    const lx = x(level.tokens);
-    row = lx - lastX < (W === NARROW ? 80 : 110) ? row + 1 : 0;
-    labelRows.set(level.name, row);
-    lastX = lx;
+    .sort((a, b) => at(a) - at(b))) {
+    const px = x(at(level));
+    const py = y(level.quality as number);
+    const left = px - 12 - labelW > PAD.left;
+    const lx = left ? px - 12 : px + 10;
+    let ly = left ? py - 12 : py + 26;
+    const x0 = left ? lx - labelW : lx;
+    const clash = () => placed.some((p) => p.x0 < x0 + labelW && x0 < p.x1 && Math.abs(p.y - ly) < 17);
+    while (clash()) ly += left ? -18 : 18;
+    placed.push({ x0, x1: x0 + labelW, y: ly });
+    labels.set(level.name, { x: lx, y: ly, anchor: left ? "end" : "start" });
   }
 
   return (
@@ -236,7 +283,7 @@ function CurveChart({
       viewBox={`0 0 ${W} ${H}`}
       width="100%"
       role="group"
-      aria-label={`Quality against tokens. ${main.baseline !== null ? `Existing tests ${main.baseline}. ` : ""}${describe}`}
+      aria-label={`Quality against ${axis === "cost" ? "cost" : "tokens"}. ${main.baseline !== null ? `Existing tests ${main.baseline}. ` : ""}${describe}`}
       className="select-none overflow-visible"
     >
       {yTicks.map((t) => (
@@ -255,16 +302,17 @@ function CurveChart({
           </text>
         </g>
       ))}
-      <text x={W - PAD.right} y={y(100) - 7} className="fill-brand-300" fontSize={11} textAnchor="end">
+      {/* Top left: the points that reach 100 gather on the right. */}
+      <text x={PAD.left + 6} y={y(100) - 7} className="fill-brand-300" fontSize={11} textAnchor="start">
         {W === NARROW ? "100: every bug caught" : "100: every planted bug caught"}
       </text>
       {xTicks.map((t) => (
         <text key={`x${t}`} x={x(t)} y={H - PAD.bottom + 18} className="fill-ink-400" fontSize={12} textAnchor="middle">
-          {formatTokens(Math.round(t))}
+          {axis === "cost" ? formatCost(t) : formatTokens(Math.round(t))}
         </text>
       ))}
       <text x={PAD.left + innerW / 2} y={H - 4} className="fill-ink-300" fontSize={12} textAnchor="middle">
-        tokens per file
+        {axis === "cost" ? "cost per file (API prices)" : "tokens per file"}
       </text>
       <text x={12} y={PAD.top + innerH / 2} className="fill-ink-300" fontSize={12} textAnchor="middle" transform={`rotate(-90 12 ${PAD.top + innerH / 2})`}>
         quality
@@ -275,8 +323,8 @@ function CurveChart({
           <polyline
             key={line.id ?? index}
             points={line.points
-              .filter((p) => !view.logX || p.tokens > 0)
-              .map((p) => `${x(p.tokens).toFixed(1)},${y(p.quality).toFixed(1)}`)
+              .filter((p) => (view.logX ? p.tokens > 0 && xValue(p, axis) !== null : p.tokens === 0 || xValue(p, axis) !== null))
+              .map((p) => `${x(p.tokens === 0 ? 0 : at(p)).toFixed(1)},${y(p.quality).toFixed(1)}`)
               .join(" ")}
             fill="none"
             className="stroke-white/15"
@@ -294,9 +342,10 @@ function CurveChart({
           ...(s.baseline !== null && !view.logX ? [{ tokens: 0, quality: s.baseline }] : []),
           ...measuredOf(s)
             .filter((l) => l.standard)
-            .map((l) => ({ tokens: l.tokens, quality: l.quality as number }))
+            .map((l) => ({ tokens: at(l), quality: l.quality as number }))
         ];
-        const path = multi ? null : curves[series.indexOf(s)];
+        // The fit is in tokens, so it is drawn only on the tokens axis.
+        const path = multi || axis === "cost" ? null : curves[series.indexOf(s)];
         return (
           <g key={`line-${s.model}`} pointerEvents="none">
             {path ? (
@@ -308,7 +357,7 @@ function CurveChart({
                 strokeLinecap="round"
               />
             ) : null}
-            {multi && pts.length > 1 ? (
+            {(multi || axis === "cost") && pts.length > 1 ? (
               <polyline
                 points={pts.map((p) => `${x(p.tokens).toFixed(1)},${y(p.quality).toFixed(1)}`).join(" ")}
                 fill="none"
@@ -339,8 +388,9 @@ function CurveChart({
       {order.map((s) => {
         const isMain = s.model === main.model;
         return measuredOf(s).map((level) => {
-          const cx = x(level.tokens);
+          const cx = x(at(level));
           const cy = y(level.quality as number);
+          const isBest = multi && best?.cheapest.model === s.model && best.cheapest.level === level.name;
           if (!level.standard) {
             return isMain ? (
               <g key={`o-${s.model}-${level.name}`} pointerEvents="none">
@@ -352,7 +402,6 @@ function CurveChart({
             ) : null;
           }
           const activePoint = isMain && level.name === picked;
-          const labelLeft = cx > W - PAD.right - (W === NARROW ? 90 : 120);
           const name = multi ? `${s.model} ${level.name}` : level.name;
           return (
             <g
@@ -360,7 +409,7 @@ function CurveChart({
               role="button"
               tabIndex={0}
               aria-pressed={activePoint}
-              aria-label={`${name}: quality ${level.quality} at ${formatTokens(level.tokens)} tokens, ${level.runs} run${level.runs === 1 ? "" : "s"}`}
+              aria-label={`${name}: quality ${level.quality} at ${fmt(at(level))}${unit}, ${level.runs} run${level.runs === 1 ? "" : "s"}${isBest ? ", best value" : ""}`}
               className="cursor-pointer [&:focus-visible>circle:first-child]:stroke-white"
               style={{ outline: "none" }}
               onClick={() => onPick(s.model, level.name)}
@@ -380,12 +429,27 @@ function CurveChart({
                 strokeWidth={2}
               />
               {activePoint ? <circle cx={cx} cy={cy} r={14} fill="none" className="stroke-brand-300/60" strokeWidth={2} /> : null}
+              {isBest ? (
+                <g pointerEvents="none">
+                  <circle cx={cx} cy={cy} r={17} fill="none" className="stroke-amber-300" strokeWidth={2} strokeDasharray="4 3" />
+                  <text
+                    x={cy - 24 < PAD.top + 24 ? cx - 24 : cx}
+                    y={cy - 24 < PAD.top + 24 ? cy + 4 : cy - 24}
+                    textAnchor={cy - 24 < PAD.top + 24 ? "end" : "middle"}
+                    className="fill-amber-300"
+                    fontSize={12}
+                    fontWeight={700}
+                  >
+                    best value
+                  </text>
+                </g>
+              ) : null}
               {/* Below the point: the curve rises to the right, so the space under it is free. */}
               {isMain ? (
                 <text
-                  x={labelLeft ? cx - 10 : cx + 10}
-                  y={cy + 26 + (labelRows.get(level.name) ?? 0) * 18}
-                  textAnchor={labelLeft ? "end" : "start"}
+                  x={labels.get(level.name)?.x ?? cx + 10}
+                  y={labels.get(level.name)?.y ?? cy + 26}
+                  textAnchor={labels.get(level.name)?.anchor ?? "start"}
                   className={activePoint ? "fill-white" : "fill-ink-200"}
                   fontSize={13}
                   fontWeight={600}
@@ -398,6 +462,45 @@ function CurveChart({
         });
       })}
     </svg>
+  );
+}
+
+/** One sentence on the cheapest way to the top quality, against the dearest one there. */
+function BestValueNote({ best, onPick }: { best: Best; onPick: (model: string, level: string) => void }) {
+  const price = (p: Best["cheapest"]) =>
+    best.by === "cost" && p.cost_usd ? formatCost(p.cost_usd) : `${formatTokens(p.tokens)} tokens`;
+  const cheap = best.cheapest;
+  const dear = best.dearest;
+  return (
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300/40 bg-amber-300/10 px-3 py-2 text-sm">
+      <p className="min-w-0 text-ink-100">
+        <span className="font-semibold text-amber-200">Best value:</span>{" "}
+        <strong className="text-white">
+          {cheap.model} {cheap.level}
+        </strong>{" "}
+        reaches {cheap.quality} for <strong className="text-white">{price(cheap)}</strong>
+        {dear ? (
+          <>
+            . {dear.model} {dear.level} gets {dear.quality} for {price(dear)}
+            {best.times ? (
+              <>
+                , <strong className="text-amber-200">{best.times}× {best.by === "cost" ? "the price" : "the tokens"}</strong>
+              </>
+            ) : null}
+            .
+          </>
+        ) : (
+          "."
+        )}
+      </p>
+      <button
+        type="button"
+        onClick={() => onPick(cheap.model, cheap.level)}
+        className="shrink-0 rounded-full border border-amber-300/50 px-3 py-1 text-xs font-semibold text-amber-200 hover:bg-amber-300/10"
+      >
+        Pick it
+      </button>
+    </div>
   );
 }
 
@@ -416,6 +519,7 @@ export function TestWritingPage() {
   const [picked, setPicked] = useState<string | null>(null);
   const [pickedModel, setPickedModel] = useState<string | null>(null);
   const [zoom, setZoom] = useState(true);
+  const [pickedAxis, setPickedAxis] = useState<Axis | null>(null);
   const query = useQuery({
     queryKey: ["test-writing-curve", target],
     queryFn: () => apiClient.getWriteTestsCurve(target || undefined)
@@ -428,6 +532,9 @@ export function TestWritingPage() {
   const data = query.data;
   const series = useMemo(() => (data ? seriesOf(data) : []), [data]);
   const multi = series.length > 1;
+  const axis: Axis = pickedAxis ?? defaultAxis(series);
+  const canCost = defaultAxis(series) === "cost";
+  const best = data?.best ?? null;
   const savedModel = data?.selected_model ?? null;
   const activeModel =
     pickedModel ??
@@ -469,7 +576,7 @@ export function TestWritingPage() {
             <DemoExampleNote what="The demo has no model, so these runs are made up. Run qasight write-tests on your own code to fill the curve with real ones." />
           ) : null}
           <Card
-            title="Tokens against quality"
+            title={axis === "cost" ? "Quality against cost" : "Tokens against quality"}
             actions={
               data.targets.length > 1 ? (
                 <label className="flex items-center gap-2 text-xs text-ink-300">
@@ -530,15 +637,45 @@ export function TestWritingPage() {
                 ) : (
                   <span />
                 )}
-                <button
-                  type="button"
-                  aria-pressed={zoom}
-                  onClick={() => setZoom((z) => !z)}
-                  className="rounded-full border border-white/15 px-3 py-1 text-xs font-semibold text-ink-300 hover:text-white"
-                >
-                  {zoom ? "Show from 0" : "Zoom on the differences"}
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  {canCost ? (
+                    <div role="radiogroup" aria-label="X axis" className="flex rounded-full border border-white/15 p-0.5 text-xs font-semibold">
+                      {(["cost", "tokens"] as const).map((a) => (
+                        <button
+                          key={a}
+                          type="button"
+                          role="radio"
+                          aria-checked={axis === a}
+                          onClick={() => setPickedAxis(a)}
+                          className={[
+                            "rounded-full px-3 py-0.5",
+                            axis === a ? "bg-white/15 text-white" : "text-ink-300 hover:text-white"
+                          ].join(" ")}
+                        >
+                          {a === "cost" ? "Cost" : "Tokens"}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  <button
+                    type="button"
+                    aria-pressed={zoom}
+                    onClick={() => setZoom((z) => !z)}
+                    className="rounded-full border border-white/15 px-3 py-1 text-xs font-semibold text-ink-300 hover:text-white"
+                  >
+                    {zoom ? "Show from 0" : "Zoom on the differences"}
+                  </button>
                 </div>
+                </div>
+                {multi && best ? (
+                  <BestValueNote
+                    best={best}
+                    onPick={(model, level) => {
+                      setPickedModel(model);
+                      setPicked(level);
+                    }}
+                  />
+                ) : null}
                 <CurveChart
                   series={series}
                   active={activeModel}
@@ -548,12 +685,15 @@ export function TestWritingPage() {
                     setPicked(level);
                   }}
                   zoom={zoom}
+                  axis={axis}
+                  best={best}
                 />
                 <p className="mt-2 text-xs text-ink-400">
                   {data.runs} run{data.runs === 1 ? "" : "s"}
                   {data.target ? ` on ${data.target}` : ""}
                   {multi ? ` with ${series.length} models, one curve each` : ""}. Points are medians; faint lines are single
-                  runs{multi ? ` of ${activeModel}` : ""}.{zoom ? " Zoomed: tokens on a log scale, quality from just under the lowest level." : ""}
+                  runs{multi ? ` of ${activeModel}` : ""}.{zoom ? ` Zoomed: ${axis === "cost" ? "cost" : "tokens"} on a log scale, quality from just under the lowest level.` : ""}
+                  {axis === "cost" ? " Cost is what the same tokens would cost at API prices; on a Claude plan it is a share of your usage limit." : ""}
                 </p>
               </>
             )}
@@ -647,6 +787,7 @@ export function TestWritingPage() {
                       <th className="py-2 pr-3 font-medium">Level</th>
                       <th className="hidden py-2 pr-3 font-medium sm:table-cell">Steps</th>
                       <th className="py-2 pr-3 text-right font-medium">Tokens</th>
+                      {canCost ? <th className="py-2 pr-3 text-right font-medium">Cost</th> : null}
                       <th className="py-2 pr-3 text-right font-medium">Quality</th>
                       <th className="py-2 text-right font-medium" title="Quality points gained per 10k extra tokens">
                         Gain per 10k
@@ -659,6 +800,7 @@ export function TestWritingPage() {
                         <td className="py-2 pr-3 text-ink-300">existing tests</td>
                         <td className="hidden py-2 pr-3 text-ink-400 sm:table-cell">0</td>
                         <td className="py-2 pr-3 text-right tabular-nums text-ink-300">0</td>
+                        {canCost ? <td className="py-2 pr-3 text-right tabular-nums text-ink-300">$0</td> : null}
                         <td className="py-2 pr-3 text-right tabular-nums text-ink-300">{active.baseline}</td>
                         <td />
                       </tr>
@@ -670,6 +812,9 @@ export function TestWritingPage() {
                           {data.level_definitions.find((d) => d.name === level.name)?.steps.length ?? ""}
                         </td>
                         <td className="py-2 pr-3 text-right tabular-nums">{formatTokens(level.tokens)}</td>
+                        {canCost ? (
+                          <td className="py-2 pr-3 text-right tabular-nums">{level.cost_usd ? formatCost(level.cost_usd) : "-"}</td>
+                        ) : null}
                         <td className="py-2 pr-3 text-right tabular-nums text-white">{level.quality}</td>
                         <td className="py-2 text-right tabular-nums text-brand-300">{gain}</td>
                       </tr>
@@ -713,10 +858,12 @@ export function TestWritingPage() {
                                     setPicked(d.name);
                                   }}
                                   className="text-white hover:text-brand-300"
-                                  aria-label={`${s.model} ${d.name}: quality ${level.quality} at ${formatTokens(level.tokens)} tokens`}
+                                  aria-label={`${s.model} ${d.name}: quality ${level.quality} at ${formatTokens(level.tokens)} tokens${level.cost_usd ? `, ${formatCost(level.cost_usd)}` : ""}`}
                                 >
                                   {level.quality}
-                                  <span className="ml-1 text-xs text-ink-400">{formatTokens(level.tokens)}</span>
+                                  <span className="ml-1 text-xs text-ink-400">
+                                    {canCost && level.cost_usd ? formatCost(level.cost_usd) : formatTokens(level.tokens)}
+                                  </span>
                                 </button>
                               ) : (
                                 <span className="text-ink-500">-</span>

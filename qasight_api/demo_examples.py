@@ -260,48 +260,71 @@ def example_releases() -> Iterator[bool]:
 def example_test_writing_records() -> list[dict[str, Any]]:
     """Made-up ``qasight write-tests`` runs for the demo's cost and quality curves.
 
-    The demo builds without a model, so it has no runs of its own. Three models on two
-    files, each run at ``bug-hunt`` (one run gives every level's point), so
-    the page shows one curve per model. The shapes follow real Claude Code runs on small
-    files (2026-12-04): the stronger models get most of the way at write, and bug-hunt costs
-    the most for the least gain.
+    The demo builds without a model, so it has no runs of its own. Three models and
+    one mix (Haiku writes, Sonnet hunts) on two files, each run at ``raise-bar`` (one
+    run gives every level's point), so the page shows one curve per model. Tokens and
+    API-price cost follow real Claude Code runs on small files (2026-12-04): per token,
+    Haiku costs about 1/20 of Sonnet and 1/40 of Opus, so on the cost axis the cheap
+    model sits far to the left at the same quality.
     """
-    shapes = {
+    # (target, baseline, [(tokens, quality, cost_usd) at write, review, bug-hunt, raise-bar])
+    shapes: dict[str, tuple[tuple[str, float, list[tuple[int, float, float]]], ...]] = {
         "haiku (example)": (
-            ("app/cart.py", 18.0, [(14_200, 72.0), (41_500, 81.0), (96_000, 86.0)]),
-            ("app/pricing.py", 10.0, [(47_000, 84.0), (128_000, 90.0), (230_000, 93.0)]),
+            ("app/cart.py", 18.0, [(14_200, 72.0, 0.005), (41_500, 81.0, 0.015),
+                                   (96_000, 86.0, 0.034), (130_000, 90.0, 0.046)]),
+            ("app/pricing.py", 10.0, [(47_000, 84.0, 0.016), (128_000, 90.0, 0.045),
+                                      (230_000, 93.0, 0.08), (300_000, 96.6, 0.11)]),
+        ),
+        "haiku+sonnet (example)": (
+            ("app/cart.py", 18.0, [(14_200, 72.0, 0.005), (38_000, 88.0, 0.09),
+                                   (80_000, 94.0, 0.24), (110_000, 100.0, 0.36)]),
+            ("app/pricing.py", 10.0, [(47_000, 84.0, 0.016), (120_000, 93.1, 0.25),
+                                      (200_000, 96.6, 0.55), (260_000, 100.0, 0.8)]),
         ),
         "sonnet (example)": (
-            ("app/cart.py", 18.0, [(9_800, 80.0), (27_000, 88.0), (64_000, 91.0)]),
-            ("app/pricing.py", 10.0, [(25_000, 89.7), (69_000, 93.1), (152_000, 95.0)]),
+            ("app/cart.py", 18.0, [(9_800, 80.0, 0.065), (27_000, 88.0, 0.18),
+                                   (64_000, 91.0, 0.42), (90_000, 100.0, 0.6)]),
+            ("app/pricing.py", 10.0, [(25_000, 89.7, 0.17), (69_000, 93.1, 0.45),
+                                      (152_000, 95.0, 1.0), (200_000, 100.0, 1.35)]),
         ),
         "opus (example)": (
-            ("app/cart.py", 18.0, [(11_000, 86.0), (30_000, 92.0), (150_000, 94.0)]),
-            ("app/pricing.py", 10.0, [(26_000, 93.1), (41_000, 95.0), (354_000, 97.0)]),
+            ("app/cart.py", 18.0, [(11_000, 86.0, 0.15), (30_000, 92.0, 0.42),
+                                   (150_000, 94.0, 2.1), (190_000, 100.0, 2.65)]),
+            ("app/pricing.py", 10.0, [(26_000, 93.1, 0.36), (41_000, 95.0, 0.58),
+                                      (354_000, 97.0, 4.97), (420_000, 100.0, 5.9)]),
         ),
-    }
+    }  # fmt: skip
     records: list[dict[str, Any]] = []
     index = 0
     for model, runs in shapes.items():
         for target, baseline, points in runs:
-            listed = [{"after": "baseline", "level": None, "tokens": 0, "quality": baseline}]
-            for level, (tokens, quality) in zip(
-                ("write", "review", "bug-hunt"), points, strict=True
+            listed: list[dict[str, Any]] = [
+                {"after": "baseline", "level": None, "tokens": 0, "quality": baseline}
+            ]
+            for level, (tokens, quality, cost) in zip(
+                ("write", "review", "bug-hunt", "raise-bar"), points, strict=True
             ):
                 listed.append(
-                    {"after": level, "level": level, "tokens": tokens, "quality": quality}
+                    {
+                        "after": level,
+                        "level": level,
+                        "tokens": tokens,
+                        "quality": quality,
+                        "cost_usd": cost,
+                    }
                 )
             records.append(
                 {
                     "id": f"tw_example{index}",
                     "created_at": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()),
                     "target": target,
-                    "level": "bug-hunt",
+                    "level": "raise-bar",
                     "provider": DEMO_EXAMPLE_PROVIDER,
                     "model": model,
                     "baseline": baseline,
                     "quality": points[-1][1],
                     "tokens": {"total": points[-1][0]},
+                    "cost_usd": points[-1][2],
                     "points": listed,
                     "doubts": [{"test": "test_discount_cap", "reason": "made-up example"}]
                     if target == "app/pricing.py"

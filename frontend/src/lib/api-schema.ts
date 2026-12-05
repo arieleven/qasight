@@ -4899,6 +4899,36 @@ export interface components {
             /** Username */
             username?: string | null;
         };
+        /** WriteTestsBestPoint */
+        WriteTestsBestPoint: {
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Level */
+            level: string;
+            /** Model */
+            model: string;
+            /** Quality */
+            quality: number;
+            /** Tokens */
+            tokens: number;
+        };
+        /**
+         * WriteTestsBestValue
+         * @description The cheapest model and level reaching the top quality, and the dearest one there.
+         */
+        WriteTestsBestValue: {
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "cost" | "tokens";
+            cheapest: components["schemas"]["WriteTestsBestPoint"];
+            dearest: components["schemas"]["WriteTestsBestPoint"] | null;
+            /** Times */
+            times: number | null;
+            /** Top Quality */
+            top_quality: number;
+        };
         /** WriteTestsCurveLine */
         WriteTestsCurveLine: {
             /** Created At */
@@ -4935,6 +4965,8 @@ export interface components {
         WriteTestsCurvePoint: {
             /** After */
             after: string | null;
+            /** Cost Usd */
+            cost_usd: number | null;
             /** Level */
             level: string | null;
             /** Quality */
@@ -4952,6 +4984,7 @@ export interface components {
         WriteTestsCurveResponse: {
             /** Baseline */
             baseline: number | null;
+            best: components["schemas"]["WriteTestsBestValue"] | null;
             fit: components["schemas"]["WriteTestsFit"] | null;
             /** Level Definitions */
             level_definitions: components["schemas"]["WriteTestsLevelDefinition"][];
@@ -5022,7 +5055,7 @@ export interface components {
              * Level
              * @enum {string}
              */
-            level: "write" | "review" | "bug-hunt" | "quick" | "balanced" | "max";
+            level: "write" | "review" | "bug-hunt" | "raise-bar" | "quick" | "balanced" | "max";
             /** Model */
             model?: string | null;
         };

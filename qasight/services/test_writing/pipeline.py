@@ -8,8 +8,22 @@ Quality is the same yardstick at every point, whatever steps ran: the share
 of *held-out* planted bugs (see :mod:`.mutation`) that the related existing
 tests plus the new file catch, counting only tests that pass on the current
 code. The baseline point (0 tokens) is the existing tests alone. A run is
-scored at the end of each level it reaches, so a ``max`` run gives the
-``write``, ``review`` and ``bug-hunt`` points of the cost and quality curve.
+scored at the end of each level it reaches, so a ``raise-bar`` run gives the
+``write``, ``review``, ``bug-hunt`` and ``raise-bar`` points of the cost and
+quality curve.
+
+Models can be mixed: the *hunter* (``--model haiku+sonnet``: Haiku writes,
+Sonnet hunts) answers the steps that look for what the tests miss (the
+reviewer's critique, planted bugs, more attempts, raising the bar and the
+no-op check), and the writer answers everything else, so the strong model is
+paid for only where it helps. Tokens and cost are kept per model.
+
+``raise_bar`` is the loop on top: add tests for the guide bugs still caught by
+nothing; once none are left (or a round makes no progress on them), plant the
+harder set (:func:`.mutation.make_hard_mutants`) and ask for tricky inputs;
+stop when nothing is left to catch or a round adds nothing. Its held-out half
+gives a second score, ``quality_hard``, so a file at 100 still shows how far
+the harder bar is.
 """
 
 from __future__ import annotations
@@ -33,6 +47,7 @@ from .context import (
     extract_code,
     fenced,
     find_related_tests,
+    imported_modules,
     load_target,
     pick_examples,
     public_names,
@@ -41,6 +56,7 @@ from .levels import LEVEL_ENDS
 from .mutation import (
     DEFAULT_MAX_MUTANTS,
     Mutant,
+    make_hard_mutants,
     make_mutants,
     mutant_diff,
     planted,
@@ -52,6 +68,9 @@ MAX_OUTPUT_TOKENS = 16_000
 REPAIR_ROUNDS = 2
 MAX_PROMPT_SURVIVORS = 12
 MAX_PROMPT_MISSING = 40
+DEFAULT_ROUNDS = 4
+# Steps the hunter model answers in a mix: the ones that look for what the tests miss.
+HUNT_STEPS = frozenset({"reviewer", "mutation", "attempts", "raise_bar", "judge"})
 
 
 class PipelineError(RuntimeError):
@@ -86,6 +105,20 @@ class Usage:
             "total": self.total,
         }
 
+    def minus(self, other: Usage) -> Usage:
+        return Usage(
+            input=self.input - other.input,
+            output=self.output - other.output,
+            cache_read=self.cache_read - other.cache_read,
+            cost_usd=None if self.cost_usd is None else self.cost_usd - (other.cost_usd or 0.0),
+            calls=self.calls - other.calls,
+        )
+
+    def copy(self) -> Usage:
+        fresh = Usage()
+        fresh.add(self)
+        return fresh
+
 
 @dataclass
 class Score:
@@ -104,6 +137,9 @@ class Point:
     quality: float | None
     cost_usd: float | None = None
     caught: int | None = None
+    # The harder bar's held-out score, when the run raises the bar.
+    hard: float | None = None
+    hard_caught: int | None = None
 
 
 @dataclass
@@ -130,6 +166,10 @@ class Options:
     tests: tuple[str, ...] = ()
     # Ask the model, once at the end, which uncaught held-out bugs change nothing.
     judge: bool = True
+    # Rounds of the raise_bar loop at most.
+    rounds: int = DEFAULT_ROUNDS
+    # Skip a planted-bug step when no guide bug is left to catch.
+    stop_early: bool = True
 
 
 @dataclass
@@ -156,6 +196,17 @@ class Result:
     equivalent: list[dict[str, Any]] = field(default_factory=list)
     quality_raw: float | None = None
     judge_usage: Usage | None = None
+    hunter_model: str | None = None
+    by_model: dict[str, Usage] = field(default_factory=dict)
+    quality_hard: float | None = None
+    bar: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def label(self) -> str:
+        """``haiku`` or, for a mix, ``haiku+sonnet`` (writer + hunter): one curve each."""
+        if self.hunter_model and self.hunter_model != self.model:
+            return f"{self.model}+{self.hunter_model}"
+        return self.model
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -166,7 +217,9 @@ class Result:
             "level": self.level,
             "steps": self.steps,
             "provider": self.provider,
-            "model": self.model,
+            "model": self.label,
+            "writer_model": self.model,
+            "hunter_model": self.hunter_model,
             "reviewer_model": self.reviewer_model,
             "tokens": self.usage.to_dict(),
             "cost_usd": None if self.usage.cost_usd is None else round(self.usage.cost_usd, 4),
@@ -184,6 +237,16 @@ class Result:
             "quality_raw": self.quality_raw,
             "equivalent": self.equivalent,
             "judge_tokens": self.judge_usage.to_dict() if self.judge_usage else None,
+            "by_model": {
+                name: {
+                    "tokens": usage.total,
+                    "calls": usage.calls,
+                    "cost_usd": None if usage.cost_usd is None else round(usage.cost_usd, 4),
+                }
+                for name, usage in self.by_model.items()
+            },
+            "quality_hard": self.quality_hard,
+            "bar": self.bar,
         }
 
 
@@ -202,6 +265,10 @@ def _usage(result: Any) -> Usage:
 REQUIRED_STEPS = frozenset({"spec", "write"})
 
 
+def _model_name(provider: AiProvider | None) -> str:
+    return str(getattr(provider, "model", "") or "default")
+
+
 def _pct(caught: int, total: int) -> float | None:
     return round(100.0 * caught / total, 1) if total else None
 
@@ -213,12 +280,19 @@ class Pipeline:
         *,
         writer: AiProvider,
         reviewer: AiProvider | None = None,
+        hunter: AiProvider | None = None,
         runner: Runner,
         progress: Callable[[str], None] | None = None,
     ) -> None:
         self.options = options
         self.writer = writer
         self.reviewer = reviewer
+        self.hunter = hunter
+        self.by_model: dict[str, Usage] = {}
+        self._role: str | None = None
+        self.hard_guide: list[Mutant] = []
+        self.hard_held_out: list[Mutant] = []
+        self.bar: list[dict[str, Any]] = []
         self.runner = runner
         self.progress = progress or (lambda _msg: None)
         self.usage = Usage()
@@ -231,25 +305,37 @@ class Pipeline:
         self._current: StepRun | None = None
         self._changed_since_score = True
         self._last_score: Score | None = None
+        self._last_hard: Score | None = None
         self.equivalent: dict[int, str] = {}
         self.judge_usage = Usage()
 
     # --- model calls -----------------------------------------------------
 
+    def _provider_for(self, role: str) -> AiProvider:
+        """The model for a step: the reviewer for its critique, the hunter for hunting."""
+        if role in ("reviewer", "judge") and self.reviewer is not None:
+            return self.reviewer
+        if role in HUNT_STEPS and self.hunter is not None:
+            return self.hunter
+        return self.writer
+
     def _ask(self, prompt: str, *, provider: AiProvider | None = None) -> str:
-        result = (provider or self.writer).generate(
+        chosen = provider or self._provider_for(self._role or self._step_id())
+        result = chosen.generate(
             AiGenerationRequest(prompt=prompt, max_output_tokens=MAX_OUTPUT_TOKENS, temperature=0.2)
         )
         usage = _usage(result)
         self.usage.add(usage)
+        name = _model_name(chosen)
+        self.by_model.setdefault(name, Usage()).add(usage)
         if self._current is not None:
             self._current.calls += 1
             self._current.tokens += usage.total
         return result.text
 
-    def _ask_file(self, prompt: str) -> str | None:
+    def _ask_file(self, prompt: str, *, provider: AiProvider | None = None) -> str | None:
         """Ask for a whole test file; save it when it parses, else keep the current one."""
-        answer = self._ask(prompt)
+        answer = self._ask(prompt, provider=provider)
         code = extract_code(answer)
         if code is None or checks.count_tests(code) == 0:
             self.notes.append(
@@ -298,7 +384,8 @@ class Pipeline:
             if not failures:
                 return
             answer = self._ask(
-                prompts.repair(self.ctx, self.out_rel, self.tests, failures, self.spec_list)
+                prompts.repair(self.ctx, self.out_rel, self.tests, failures, self.spec_list),
+                provider=self.writer,
             )
             for match in fenced(answer, "json"):
                 try:
@@ -387,15 +474,33 @@ class Pipeline:
             last = self.points[-1]
             self.points.append(
                 Point(
-                    after, level, self.usage.total, last.quality, self.usage.cost_usd, last.caught
+                    after,
+                    level,
+                    self.usage.total,
+                    last.quality,
+                    self.usage.cost_usd,
+                    last.caught,
+                    last.hard,
+                    last.hard_caught,
                 )
             )
             return
         self.progress(f"scoring after {after} ({len(self.held_out)} planted bugs)...")
         result = self.score()
+        hard: Score | None = None
+        if self.hard_held_out:
+            hard = self.score(self.hard_held_out)
+            self._last_hard = hard
         self.points.append(
             Point(
-                after, level, self.usage.total, result.quality, self.usage.cost_usd, result.caught
+                after,
+                level,
+                self.usage.total,
+                result.quality,
+                self.usage.cost_usd,
+                result.caught,
+                hard.quality if hard else None,
+                hard.caught if hard else None,
             )
         )
         self._last_score = result
@@ -410,7 +515,11 @@ class Pipeline:
 
     def step_context(self) -> None:
         self.ctx.public_names = public_names(self.target.source)
-        self._note(f"{len(self.related)} related test file(s)")
+        self.ctx.imports = imported_modules(self.target)
+        self._note(
+            f"{len(self.related)} related test file(s), "
+            f"{len(self.ctx.imports)} imported project module(s)"
+        )
 
     def step_examples(self) -> None:
         self.ctx.examples = pick_examples(self.target, self.related, exclude=self.out)
@@ -446,9 +555,12 @@ class Pipeline:
     def step_reviewer(self) -> None:
         critique = self._ask(
             prompts.reviewer(self.ctx, self.out_rel, self.tests or "", self.spec_list),
-            provider=self.reviewer or self.writer,
+            provider=self._provider_for("reviewer"),
         )
-        self._ask_file(prompts.apply_review(self.ctx, self.out_rel, self.tests or "", critique))
+        self._ask_file(
+            prompts.apply_review(self.ctx, self.out_rel, self.tests or "", critique),
+            provider=self.writer,
+        )
         self._settle()
 
     def step_coverage(self) -> None:
@@ -517,10 +629,88 @@ class Pipeline:
         self._note(f"merged tests for {merged} more guide bug(s)")
 
     def step_second_round(self) -> None:
-        self.step_reviewer()
-        self.step_coverage()
-        self.step_mutation()
+        if self.options.stop_early and not self.survivors(self.guide):
+            self._note("skipped: nothing left to catch")
+            return
+        for role, step in (
+            ("reviewer", self.step_reviewer),
+            ("coverage", self.step_coverage),
+            ("mutation", self.step_mutation),
+        ):
+            self._role = role
+            try:
+                step()
+            finally:
+                self._role = None
         self._note("reviewer, coverage and planted bugs again")
+
+    def step_raise_bar(self) -> None:
+        """Reach 100 on the guide bugs, then plant harder ones and tricky inputs; repeat.
+
+        Each round: if the first set of guide bugs is all caught (or the last round
+        caught none more), the bar moves to the harder set. Bugs still caught by
+        nothing get a round of new tests; when a round makes no progress, the
+        hunter is asked once for tricky inputs (rounding, empty, huge, negative,
+        boundaries). It stops when nothing is left to catch, when a round adds
+        nothing, or after ``rounds`` rounds. Only guide halves are shown; both
+        held-out halves stay for the scores.
+        """
+        bar = 1
+        edges_done = False
+        last_first: int | None = None
+        last_total: int | None = None
+        stop = ""
+        given_up: set[int] = set()
+        for number in range(1, max(1, self.options.rounds) + 1):
+            left_first = [m for m in self.survivors(self.guide) if m.index not in given_up]
+            if bar == 1 and (not left_first or last_first == len(left_first)):
+                bar = 2
+                last_total = None
+                # A round made no progress on these: likely changes that change nothing.
+                given_up = {m.index for m in left_first}
+                self.progress(
+                    "raise-bar: "
+                    + (
+                        "every guide bug caught"
+                        if not left_first
+                        else f"{len(left_first)} guide bug(s) won't go"
+                    )
+                    + f"; raising the bar to {len(self.hard_guide)} harder planted bugs"
+                )
+            left_first = [m for m in left_first if m.index not in given_up]
+            left = left_first + (self.survivors(self.hard_guide) if bar == 2 else [])
+            progress = last_total is None or len(left) < last_total
+            entry: dict[str, Any] = {
+                "round": number,
+                "bar": bar,
+                "left": len(left),
+                "pool": len(self.guide) + (len(self.hard_guide) if bar == 2 else 0),
+            }
+            if left and progress:
+                listed = [mutant_diff(self.target.source, m) for m in left[:MAX_PROMPT_SURVIVORS]]
+                self._ask_file(
+                    prompts.mutation(
+                        self.ctx, self.out_rel, self.tests or "", listed, harder=bar == 2
+                    )
+                )
+                entry["did"] = f"tests for {min(len(left), MAX_PROMPT_SURVIVORS)} uncaught bug(s)"
+            elif bar == 2 and not edges_done:
+                self._ask_file(prompts.edges(self.ctx, self.out_rel, self.tests or ""))
+                edges_done = True
+                entry["did"] = "tests for tricky inputs"
+            else:
+                stop = "nothing left to catch" if not left else "a round added nothing"
+                entry["did"] = f"stopped: {stop}"
+                self.bar.append(entry)
+                break
+            self._settle()
+            self.bar.append(entry)
+            self.progress(f"raise-bar round {number}: {entry['did']} ({len(left)} left)")
+            last_first = len(left_first)
+            last_total = len(left)
+        else:
+            stop = f"{self.options.rounds} rounds done"
+        self._note(f"{len(self.bar)} round(s), bar {bar}; {stop}")
 
     # --- equivalent planted bugs ------------------------------------------
 
@@ -536,34 +726,32 @@ class Pipeline:
         the steps that write tests. The raw score is kept as ``quality_raw``.
         """
         last = self._last_score
-        if last is None or last.quality is None or last.caught >= len(self.held_out):
+        if last is None or last.quality is None:
             return
-        alive = self.survivors(self.held_out)
+        hard_last = self._last_hard
+        alive: list[Mutant] = []
+        if last.caught < len(self.held_out):
+            alive += self.survivors(self.held_out)
+        if hard_last is not None and hard_last.caught < len(self.hard_held_out):
+            alive += self.survivors(self.hard_held_out)
         if not alive:
             return
         self.progress(f"checking {len(alive)} uncaught planted bug(s) for no-op changes...")
-        before = Usage()
-        before.add(self.usage)
+        before = self.usage.copy()
+        before_models = {name: usage.copy() for name, usage in self.by_model.items()}
         listed = [(m.index, mutant_diff(self.target.source, m)) for m in alive]
         try:
             answer = self._ask(
-                prompts.equivalent(self.ctx, listed), provider=self.reviewer or self.writer
+                prompts.equivalent(self.ctx, listed), provider=self._provider_for("judge")
             )
         except Exception as exc:  # noqa: BLE001 - the raw score stands
             self.notes.append(f"no-op check skipped: {exc}")
             return
         finally:
-            self.judge_usage = Usage(
-                input=self.usage.input - before.input,
-                output=self.usage.output - before.output,
-                cache_read=self.usage.cache_read - before.cache_read,
-                cost_usd=None
-                if self.usage.cost_usd is None
-                else self.usage.cost_usd - (before.cost_usd or 0.0),
-                calls=self.usage.calls - before.calls,
-            )
+            self.judge_usage = self.usage.minus(before)
             # The check measures; it doesn't write tests, so its tokens stay off the curve.
             self.usage = before
+            self.by_model = before_models
         ids = {m.index for m in alive}
         for match in fenced(answer, "json"):
             try:
@@ -581,10 +769,15 @@ class Pipeline:
                     self.equivalent[index] = str(item["reason"])
         if not self.equivalent:
             return
-        total = len(self.held_out) - len(self.equivalent)
+        hard_ids = {m.index for m in self.hard_held_out}
+        hard_eq = len([i for i in self.equivalent if i in hard_ids])
+        total = len(self.held_out) - (len(self.equivalent) - hard_eq)
+        hard_total = len(self.hard_held_out) - hard_eq
         for point in self.points:
             if point.caught is not None:
                 point.quality = _pct(point.caught, total)
+            if point.hard_caught is not None:
+                point.hard = _pct(point.hard_caught, hard_total)
         self._last_score = Score(
             _pct(last.caught, total), last.caught, total, last.tests, last.passing
         )
@@ -617,6 +810,15 @@ class Pipeline:
         )
         self.held_out = [m for m in mutants if m.held_out]
         self.guide = [m for m in mutants if not m.held_out]
+        if "raise_bar" in opts.steps:
+            hard = make_hard_mutants(
+                self.target.source,
+                max_mutants=opts.max_mutants,
+                salt=self.target.rel,
+                avoid=[m.source for m in mutants],
+            )
+            self.hard_held_out = [m for m in hard if m.held_out]
+            self.hard_guide = [m for m in hard if not m.held_out]
         if opts.spec_text and "spec" not in opts.steps:
             self.spec_list = opts.spec_text
 
@@ -677,10 +879,8 @@ class Pipeline:
             level=self.options.level,
             steps=list(self.options.steps),
             provider=str(getattr(self.writer, "provider_name", "")),
-            model=str(getattr(self.writer, "model", "") or "default"),
-            reviewer_model=str(getattr(self.reviewer, "model", "") or "default")
-            if self.reviewer
-            else None,
+            model=_model_name(self.writer),
+            reviewer_model=_model_name(self.reviewer) if self.reviewer else None,
             usage=self.usage,
             quality=self.points[-1].quality if len(self.points) > 1 else None,
             baseline=self.points[0].quality if self.points else self.baseline,
@@ -698,6 +898,10 @@ class Pipeline:
             ],
             quality_raw=raw,
             judge_usage=self.judge_usage if self.judge_usage.calls else None,
+            hunter_model=_model_name(self.hunter) if self.hunter else None,
+            by_model=self.by_model,
+            quality_hard=self.points[-1].hard if len(self.points) > 1 else None,
+            bar=self.bar,
         )
 
     def _final(self, error: str | None) -> dict[str, Any]:
@@ -716,10 +920,15 @@ class Pipeline:
             report = self.runner.coverage(self._suite(), self.target.path)
             coverage_pct = report.percent if report else None
         last = self._last_score
+        hard_ids = {m.index for m in self.hard_held_out}
+        hard_eq = len([i for i in self.equivalent if i in hard_ids])
+        hard_last = self._last_hard
         return {
             "score": {
-                "mutants": len(self.held_out) - len(self.equivalent),
+                "mutants": len(self.held_out) - (len(self.equivalent) - hard_eq),
                 "equivalent": len(self.equivalent),
+                "hard_mutants": len(self.hard_held_out) - hard_eq if self.hard_held_out else None,
+                "hard_caught": hard_last.caught if hard_last else None,
                 "caught": last.caught if last else 0,
                 "coverage_pct": coverage_pct,
                 "tests": checks.count_tests(self.tests or ""),

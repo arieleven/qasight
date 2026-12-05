@@ -17,10 +17,12 @@ from qasight.services.test_writing.context import (
     extract_code,
     fenced,
     find_related_tests,
+    imported_modules,
     load_target,
 )
 from qasight.services.test_writing.mutation import (
     BACKUP_SUFFIX,
+    make_hard_mutants,
     make_mutants,
     planted,
     restore_leftover,
@@ -129,8 +131,15 @@ def test_levels_are_prefixes_of_one_order() -> None:
         levels.LEVELS_BY_NAME[n].steps for n in ("write", "review", "bug-hunt")
     )
     assert balanced[: len(quick)] == quick and maxed[: len(balanced)] == balanced
-    assert maxed == levels.STEP_IDS
-    assert levels.LEVEL_ENDS == {"trust": "write", "coverage": "review", "second_round": "bug-hunt"}
+    raised = levels.LEVELS_BY_NAME["raise-bar"].steps
+    assert raised[: len(maxed)] == maxed and raised == levels.STEP_IDS
+    assert raised[-1] == "raise_bar" not in maxed
+    assert levels.LEVEL_ENDS == {
+        "trust": "write",
+        "coverage": "review",
+        "second_round": "bug-hunt",
+        "raise_bar": "raise-bar",
+    }
 
 
 def test_resolve_steps() -> None:
@@ -553,3 +562,157 @@ def test_a_failed_optional_step_is_skipped(project: Path) -> None:
     assert data["error"] is None
     assert any(n.startswith("reviewer skipped: refused") for n in data["notes"])
     assert [p["level"] for p in data["points"]][-1] == "review"
+
+
+# --- mixed models, the harder bar, best value -------------------------------------
+
+HARD_SOURCE = """def price(items, rate=0.2, floor=1):
+    \"\"\"Sum the positive items, take off *rate*, never under *floor*.\"\"\"
+    total = 0
+    for item in items:
+        total += item
+    kept = [v for v in items if v > 0]
+    if not kept:
+        return 0
+    net = round(total * (1 - rate), 2)
+    return max(floor, int(net / 3)) or None
+"""
+
+
+def test_hard_mutants_are_a_second_stable_bar() -> None:
+    first = make_mutants(HARD_SOURCE, salt="p.py")
+    hard = make_hard_mutants(HARD_SOURCE, salt="p.py", avoid=[m.source for m in first])
+    again = make_hard_mutants(HARD_SOURCE, salt="p.py", avoid=[m.source for m in first])
+    assert [m.description for m in hard] == [m.description for m in again]
+    assert all(m.tier == 2 for m in hard) and all(m.tier == 1 for m in first)
+    # Never the same change as the first set, and indexes never clash with it.
+    assert not {m.source for m in hard} & {m.source for m in first}
+    assert not {m.index for m in hard} & {m.index for m in first}
+    kinds = {m.kind for m in hard}
+    assert {"boundary", "call", "rounding", "fallback", "filter", "branch", "arithmetic"} <= kinds
+    described = {m.description for m in hard}
+    assert "line 10: max() -> min()" in described and "line 9: drop round()" in described
+    assert "line 6: drop the comprehension's `if`" in described
+    held = sum(m.held_out for m in hard)
+    assert abs(held - (len(hard) - held)) <= 1
+    assert all("Sum the positive" in m.source for m in hard)
+
+
+def test_imported_modules_give_multi_file_context(tmp_path: Path) -> None:
+    (tmp_path / "shop").mkdir()
+    (tmp_path / "shop" / "__init__.py").write_text("")
+    (tmp_path / "shop" / "money.py").write_text("def cents(x):\n    return round(x * 100)\n")
+    (tmp_path / "shop" / "tax.py").write_text("RATE = 0.17\n")
+    (tmp_path / "shop" / "cart.py").write_text(
+        "import json\nfrom .money import cents\nfrom shop import tax\n\n\ndef f():\n    return 1\n"
+    )
+    found = dict(imported_modules(load_target(tmp_path, "shop/cart.py")))
+    assert set(found) == {"shop/money.py", "shop/tax.py"}
+    assert "def cents" in found["shop/money.py"]
+
+
+class Hunter(FakeModel):
+    model = "hunter"
+
+
+def test_mixed_models_send_the_hunting_steps_to_the_hunter(project: Path) -> None:
+    writer, hunter = FakeModel(), Hunter()
+    with Runner(project) as runner:
+        result = Pipeline(
+            Options(
+                target="shop/cart.py",
+                root=project,
+                level="custom",
+                steps=("spec", "write", "run_repair", "reviewer", "mutation"),
+            ),
+            writer=writer,
+            hunter=hunter,
+            runner=runner,
+        ).run()
+    data = result.to_dict()
+    assert data["model"] == "fake+hunter"
+    assert data["writer_model"] == "fake" and data["hunter_model"] == "hunter"
+    # The writer writes, repairs and applies the review; the hunter critiques and judges.
+    assert [p.split()[0] for p in writer.prompts][:2] == ["List", "Write"]
+    assert any(p.startswith("You are reviewing") for p in hunter.prompts)
+    assert not any(p.startswith("You are reviewing") for p in writer.prompts)
+    assert any(p.startswith("A reviewer listed gaps") for p in writer.prompts)
+    assert set(data["by_model"]) == {"fake", "hunter"}
+    assert sum(u["tokens"] for u in data["by_model"].values()) == data["tokens"]["total"]
+
+
+def test_raise_bar_loops_until_nothing_is_left(project: Path) -> None:
+    model = FakeModel()
+    with Runner(project) as runner:
+        result = Pipeline(
+            Options(
+                target="shop/cart.py",
+                root=project,
+                level="custom",
+                steps=("write", "run_repair", "raise_bar"),
+                rounds=4,
+                judge=False,
+            ),
+            writer=model,
+            runner=runner,
+        ).run()
+    data = result.to_dict()
+    bar = data["bar"]
+    assert bar and bar[-1]["did"].startswith("stopped") or len(bar) == 4
+    # The bar was raised to the harder set, and the tricky-inputs prompt was asked once.
+    assert any(entry["bar"] == 2 for entry in bar)
+    assert sum(p.startswith("Every planted bug is caught") for p in model.prompts) <= 1
+    assert data["quality_hard"] is not None
+    assert data["score"]["hard_mutants"] >= 1
+    assert (project / "shop" / "cart.py").read_text() == CART
+
+
+def test_second_round_stops_early_when_nothing_is_left(project: Path) -> None:
+    model = FakeModel()
+    with Runner(project) as runner:
+        result = Pipeline(
+            Options(
+                target="shop/cart.py",
+                root=project,
+                level="custom",
+                steps=("write", "second_round"),
+                max_mutants=0,
+                judge=False,
+            ),
+            writer=model,
+            runner=runner,
+        ).run()
+    notes = {s.id: s.note for s in result.steps_run}
+    assert notes["second_round"] == "skipped: nothing left to catch"
+    assert not any(p.startswith("You are reviewing") for p in model.prompts)
+
+
+def test_best_value_names_the_cheapest_way_to_the_top() -> None:
+    def lv(name: str, tokens: int, quality: float, cost: float | None) -> dict[str, object]:
+        return {"name": name, "standard": True, "runs": 1, "tokens": tokens, "quality": quality,
+                "cost_usd": cost}  # fmt: skip
+
+    models = [
+        {"model": "haiku", "levels": [lv("write", 47_000, 93.1, 0.02), lv("bug-hunt", 230_000, 93.1, 0.08)]},
+        {"model": "opus", "levels": [lv("write", 26_000, 93.1, 0.36), lv("bug-hunt", 354_000, 93.1, 4.97)]},
+    ]  # fmt: skip
+    best = store.best_value(models)
+    assert best is not None and best["by"] == "cost" and best["top_quality"] == 93.1
+    assert (best["cheapest"]["model"], best["cheapest"]["level"]) == ("haiku", "write")
+    assert (best["dearest"]["model"], best["dearest"]["level"]) == ("opus", "bug-hunt")
+    assert best["times"] == pytest.approx(248.5)
+    # Without costs it goes by tokens.
+    for m in models:
+        for level in m["levels"]:  # type: ignore[attr-defined]
+            level["cost_usd"] = None
+    by_tokens = store.best_value(models)
+    assert by_tokens is not None and by_tokens["by"] == "tokens"
+    assert by_tokens["cheapest"]["model"] == "opus"
+    assert store.best_value([]) is None
+
+
+def test_split_mix() -> None:
+    from qasight.cli.commands.write_tests import split_mix
+
+    assert split_mix("haiku+sonnet") == ("haiku", "sonnet")
+    assert split_mix("opus") == ("opus", None) and split_mix(None) == (None, None)

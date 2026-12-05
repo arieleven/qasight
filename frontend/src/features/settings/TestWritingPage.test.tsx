@@ -96,4 +96,35 @@ describe("TestWritingPage", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "This is the default" })).toBeInTheDocument());
     vi.unstubAllGlobals();
   });
+
+  it("puts cost on the x axis when every level has one and marks the best value", async () => {
+    const level = (name: string, tokens: number, quality: number, cost_usd: number) => ({ name, standard: true, runs: 1, tokens, quality, cost_usd });
+    const COSTED = {
+      ...CURVE,
+      models: [
+        { model: "haiku", runs: 1, baseline: 18, levels: [level("write", 47_000, 93.1, 0.02), level("review", 128_000, 93.1, 0.05)], fit: null },
+        { model: "opus", runs: 1, baseline: 18, levels: [level("write", 26_000, 93.1, 0.36), level("review", 354_000, 93.1, 4.97)], fit: null }
+      ],
+      best: {
+        by: "cost",
+        top_quality: 93.1,
+        cheapest: { model: "haiku", level: "write", quality: 93.1, tokens: 47_000, cost_usd: 0.02 },
+        dearest: { model: "opus", level: "review", quality: 93.1, tokens: 354_000, cost_usd: 4.97 },
+        times: 248.5
+      },
+      selected_model: "opus"
+    };
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: true, json: async () => COSTED })));
+    renderPage();
+
+    expect(await screen.findByRole("radio", { name: "Cost" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: /^haiku write: quality 93.1 at \$0.02, 1 run, best value/ })).toBeInTheDocument();
+    expect(screen.getByText(/248.5× the price/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Pick it" }));
+    expect(screen.getByRole("radio", { name: /haiku/ })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText(/--quality write --model haiku/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "Tokens" }));
+    expect(screen.getByRole("button", { name: /^opus review: quality 93.1 at 354k tokens, 1 run/ })).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
 });

@@ -429,7 +429,7 @@ export const apiClient = {
     return api<WriteTestsCurve>(`/api/v1/ai/test-writing/curve${query}`);
   },
   setWriteTestsLevel(
-    level: "write" | "review" | "bug-hunt",
+    level: "write" | "review" | "bug-hunt" | "raise-bar",
     target?: string,
     model?: string
   ): Promise<WriteTestsCurve> {
