@@ -342,3 +342,23 @@ def test_runner_temp_folder_is_the_real_path(tmp_path, monkeypatch):
         assert runner.tmp == runner.tmp.resolve()
         assert runner.tmp.parent == real
         assert (runner.tmp / "plugin" / f"{PLUGIN_MODULE}.py").is_file()
+
+
+def test_limit_takes_tasks_from_each_project_in_turn():
+    from types import SimpleNamespace
+
+    from qasight.cli.commands.test_bench import _spread
+
+    tasks = [SimpleNamespace(id=f"{g}-{n}", group=g) for g in ("black", "tqdm") for n in (1, 2, 3)]
+    assert [t.id for t in _spread(tasks, 3)] == ["black-1", "tqdm-1", "black-2"]
+    assert len(_spread(tasks, 0)) == 6 and len(_spread(tasks, 10)) == 6
+
+
+def test_cli_check_skips_the_held_out_side_by_default(tmp_path, monkeypatch):
+    from qasight.cli.app import app
+
+    monkeypatch.setenv("QASIGHT_BENCH_CACHE", str(tmp_path))
+    checked = CliRunner().invoke(app, ["test-bench", "check", "shop", "--json"])
+    assert checked.exit_code == 0, checked.output
+    ids = {r["id"] for r in json.loads(checked.stdout)["results"]}
+    assert ids and "shop-tax" not in ids  # shop-tax is held out
