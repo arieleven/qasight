@@ -209,6 +209,7 @@ def pin_fallbacks(line: str) -> list[str]:
 
 
 _MAX_DROPS: Final[int] = 12
+_RESOLVE_S: Final[int] = 300
 _BLOCKER = re.compile(
     r"(?:No matching distribution found for|satisfies the requirement|"
     r"Could not build wheels for|Failed building wheel for|Failed to build)\s+([A-Za-z0-9._-]+)"
@@ -520,14 +521,22 @@ class BugsInPySuite:
         if wanted:
             (folder / "test-requirements.txt").write_text("\n".join(wanted) + "\n", "utf-8")
             try:
+                # Time-boxed: under a long freeze pip's resolver can backtrack for an hour
+                # (pandas' dev requirements).
                 docker_env.exec_in(
                     name,
-                    pip + "-r " + shlex.quote(str(folder / "test-requirements.txt")),
+                    f"timeout {_RESOLVE_S} "
+                    + pip
+                    + "-r "
+                    + shlex.quote(str(folder / "test-requirements.txt")),
                     workdir=root,
                 )
             except docker_env.DockerError:
+                # One at a time with no resolving: what fits goes in, the rest is skipped.
                 for line in wanted:
-                    docker_env.exec_in(name, pip + shlex.quote(line) + quiet, workdir=root)
+                    docker_env.exec_in(
+                        name, pip + "--no-deps " + shlex.quote(line) + quiet, workdir=root
+                    )
         if packaged:
             for extra in extras:
                 docker_env.exec_in(
