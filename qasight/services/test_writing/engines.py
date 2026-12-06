@@ -248,9 +248,46 @@ def coverup(
     return run
 
 
-def pynguin(root: Path, target: str, *, exe: str = "pynguin", seconds: int = 60) -> EngineRun:
-    """Pynguin on one module; the test file lands in tests/."""
+def python_version(python: str) -> tuple[int, int] | None:
+    """The (major, minor) of *python*, a container's wrapper included; None if it won't run."""
+    try:
+        done = subprocess.run(  # nosec: B603 - fixed argv, shell=False
+            [python, "-c", "import sys; print('%d %d' % sys.version_info[:2])"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        major, minor = done.stdout.split()[:2]
+        return int(major), int(minor)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def pynguin(
+    root: Path,
+    target: str,
+    *,
+    exe: str = "pynguin",
+    seconds: int = 60,
+    project_python: str | None = None,
+) -> EngineRun:
+    """Pynguin on one module; the test file lands in tests/.
+
+    Pynguin imports the module into its own interpreter, which must be 3.10+, so a
+    project on an older Python (all of BugsInPy) can't be generated for at all: that is
+    reported as the engine not applying, not as a crash.
+    """
     run = EngineRun("pynguin", model="none")
+    if project_python:
+        version = python_version(project_python)
+        if version is not None and version < (3, 10):
+            run.error = (
+                f"not applicable: Pynguin needs the project on Python 3.10+, "
+                f"this one runs {version[0]}.{version[1]}"
+            )
+            run.info["not_applicable"] = True
+            return run
     out_dir = root.parent / f"pynguin-out-{Path(target).stem}"
     module = target.removesuffix(".py").replace("/", ".")
     env = dict(os.environ, PYNGUIN_DANGER_AWARE="1", PYTHONPATH=str(root))

@@ -119,7 +119,13 @@ def _engine(task: BenchTask, ws: Workspace, opts: SolveOptions) -> engines.Engin
         )
     if opts.solver == "coverup":
         return engines.coverup(ws.root, task.target, exe=opts.coverup, model=opts.agent_model)
-    return engines.pynguin(ws.root, task.target, exe=opts.pynguin, seconds=opts.pynguin_seconds)
+    return engines.pynguin(
+        ws.root,
+        task.target,
+        exe=opts.pynguin,
+        seconds=opts.pynguin_seconds,
+        project_python=ws.python,
+    )
 
 
 def _label(opts: SolveOptions) -> str:
@@ -222,6 +228,8 @@ def run_task(
                 score.cost_usd = info.get("cost_usd")
             if info.get("error"):
                 score.error = str(info["error"])
+            if info.get("not_applicable"):
+                score.meta["not_applicable"] = True
             if not tests:
                 score.error = score.error or "no tests were written"
                 return score
