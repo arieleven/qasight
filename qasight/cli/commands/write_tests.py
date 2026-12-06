@@ -244,6 +244,7 @@ def _run_engine(
     python: str | None,
     assess: bool,
     record: bool,
+    probe: bool = False,
 ) -> dict[str, Any]:
     """Write tests with another engine, score them like ours, keep the record."""
     import uuid
@@ -258,7 +259,7 @@ def _run_engine(
     root = find_project_root(Path.cwd())
     interpreter = python or sys.executable
     if engine == "claude-code":
-        ran = engines.claude_code(root, target, python=interpreter, model=model)
+        ran = engines.claude_code(root, target, python=interpreter, model=model, probe=probe)
     elif engine == "coverup":
         ran = engines.coverup(root, target, model=model)
     else:
@@ -472,6 +473,12 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         "--no-assess",
         help="Skip the whole-suite assessment (refactors, unseen bugs, FIRST, test code).",
     ),
+    probe: bool = typer.Option(
+        False,
+        "--probe",
+        help="Add the probe step (any engine): odd values, two options at once, near-miss "
+        "negatives, machine constants, pytest.raises with match=.",
+    ),
     drafts: int = typer.Option(
         1,
         "--drafts",
@@ -536,6 +543,8 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         level, chosen = levels_mod.resolve_steps(quality, steps)
     except levels_mod.LevelError as exc:
         raise _fail(str(exc), EngineExitCode.INVALID_INPUT, as_json) from None
+    if probe:
+        chosen = levels_mod.with_probe(chosen)
 
     if plan:
         data = {
@@ -574,6 +583,7 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
             python=python,
             assess=not no_assess,
             record=not no_record,
+            probe=probe,
         )
         typer.echo(json.dumps(data, indent=2) if as_json else _engine_text(data))
         if data.get("error"):

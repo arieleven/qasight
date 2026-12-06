@@ -44,6 +44,14 @@ Free tools already write strong tests. Plain Claude Code with Opus 5.5 scores 87
 - No two AI engines differ significantly (McNemar p >= 0.5 with 12 tasks). Plain Claude Code + Sonnet ties the best pipeline level at about a quarter of the cost and time, so the pipeline has not yet earned its place over the default engine.
 - The run exposed bench gaps fixed in the same day: the macOS temp-folder symlink, `check` picking held-out bugs, no mutation score before Python 3.10 (now mutmut 2), coverage 5 flags, no coverage for node-id tests, and labels without the model.
 
+## Missed-bug study and the probe step (2026-12-06)
+
+Of the 23 misses by AI engines on the 8 bugs some engine missed, 21 called the right function with ordinary inputs and 2 had weak assertions; none skipped the changed code, and none found the bug and dropped it. The triggers: one odd value (a `+` in a word, an apostrophe), two options together (`unit_scale` with `total=None`, a disabled bar on a generator), a near-miss negative for a matcher, a machine constant (`os.pathsep`) and `pytest.raises` without `match=`. The same model found tqdm-4 as a side finding elsewhere, so the skill is there but unreliable.
+
+Close published work: arXiv 2606.08588 (BugsInPy tests with the bug diff given, so not comparable), arXiv 2607.22883 (buggy code misleads test writers; a spec-first prompt helps), arXiv 2607.10277 (oracles from requirements). None probes inputs this way.
+
+`probe.py` builds the brief from the code with `ast` and no model: options and required inputs with odd values, pairs of options read together in one condition or expression first (then the rest, two options at a time; all-pairs rows that change many at once were rejected because one rejected value hides the pair), matched literals, machine constants, raised errors; ruff's PT011/PT012/PT017 (every exception type needs `match=`) flag weak raises. `--probe` adds it to any engine. It was shaped on the tune bugs only; the held-out `black` bugs decide whether it works.
+
 ## Next
 
 - Run the engines on the checked BugsInPy tune bugs (on the Mac, after asking: model runs share the plan's usage limit).
