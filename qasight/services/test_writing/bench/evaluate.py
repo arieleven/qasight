@@ -116,7 +116,16 @@ def gold_check(workspace: Workspace, runner: Runner) -> dict[str, Any]:
             else:
                 path.write_text(old, encoding="utf-8")
     ok = found.detected and not found.failing_on_fixed
-    return {"ok": ok, **asdict(found)}
+    data = asdict(found)
+    if not ok and not data.get("note"):
+        # Say why, so an unreproducible task is recorded with a reason.
+        if found.failing_on_fixed:
+            data["note"] = "gold test fails on the fixed code: " + ", ".join(
+                found.failing_on_fixed[:3]
+            )
+        elif not found.detected:
+            data["note"] = "gold test passes on the buggy code too"
+    return {"ok": ok, **data}
 
 
 def assess_tests(

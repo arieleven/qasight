@@ -31,6 +31,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -160,11 +161,22 @@ class BugsInPySuite:
         self.cache = cache
         self.projects = projects
         self.data = data or cache / "BugsInPy"
+        # ``check --jobs`` prepares several tasks at once: one clone per project.
+        self._locks: dict[str, threading.Lock] = {}
+        self._locks_guard = threading.Lock()
+
+    def _lock(self, key: str) -> threading.Lock:
+        with self._locks_guard:
+            return self._locks.setdefault(key, threading.Lock())
 
     # --- data -------------------------------------------------------------
 
     def fetch(self) -> Path:
         """Clone (or reuse) the BugsInPy data repository."""
+        with self._lock("data"):
+            return self._fetch()
+
+    def _fetch(self) -> Path:
         if not (self.data / "projects").is_dir():
             self.data.parent.mkdir(parents=True, exist_ok=True)
             subprocess.run(  # nosec: B603, B607 - fixed argv
@@ -219,6 +231,10 @@ class BugsInPySuite:
     # --- workspace --------------------------------------------------------
 
     def _repo(self, task: BenchTask) -> Path:
+        with self._lock(f"repo:{task.group}"):
+            return self._clone(task)
+
+    def _clone(self, task: BenchTask) -> Path:
         repo = self.cache / "repos" / task.group
         if not (repo / "HEAD").exists() and not (repo / ".git").exists():
             repo.parent.mkdir(parents=True, exist_ok=True)
@@ -236,8 +252,15 @@ class BugsInPySuite:
             tar.extractall(dest, filter="data")
         archive.unlink()
 
+    def image_tag(self, task: BenchTask) -> str:
+        return f"{docker_env.IMAGE_REPO}/{self.name}:{task.id.lower()}"
+
+    def drop_image(self, task: BenchTask) -> None:
+        """Remove the task's environment image (``check --prune-images``)."""
+        docker_env.remove_image(self.image_tag(task))
+
     def _image(self, task: BenchTask, root: Path) -> str:
-        tag = f"{docker_env.IMAGE_REPO}/{self.name}:{task.id.lower()}"
+        tag = self.image_tag(task)
         if docker_env.image_exists(tag):
             return tag
         bug = self._bug_dir(task.group, task.id.rsplit("-", 1)[1])

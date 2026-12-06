@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -63,6 +65,20 @@ def _validated_path(suite: str) -> Path:
 
 
 def _validated(suite: str) -> dict[str, Any]:
+    """Checked tasks: the list shipped with the package, then this machine's own checks."""
+    from qasight.services.test_writing.bench import splits
+
+    found: dict[str, Any] = {}
+    for path in (splits.checked_path(suite), _validated_path(suite)):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        found.update(data.get("tasks", data) if isinstance(data, dict) else {})
+    return found
+
+
+def _own_validated(suite: str) -> dict[str, Any]:
     try:
         return dict(json.loads(_validated_path(suite).read_text(encoding="utf-8")))
     except (OSError, ValueError):
@@ -110,10 +126,16 @@ def check(
         0, "--limit", help="At most this many tasks, taken in turn from each project (0: all)."
     ),
     split_name: str = typer.Option(
-        "tune", "--split", help="tune, holdout or all: which side of the frozen split."
+        "tune", "--split", help="tune, holdout, reserve or all: which side of the frozen split."
     ),
     all_projects: bool = typer.Option(
         False, "--all", help="BugsInPy: keep the heavy projects too."
+    ),
+    jobs: int = typer.Option(1, "--jobs", "-j", min=1, help="Tasks checked at once."),
+    prune_images: bool = typer.Option(
+        False,
+        "--prune-images",
+        help="Remove each task's environment image after its check (saves disk; runs rebuild).",
     ),
     json_out: bool = typer.Option(False, "--json", help="Machine-readable output."),
 ) -> None:
@@ -135,9 +157,13 @@ def check(
         except splits.SplitError as exc:
             raise _fail(str(exc), as_json) from None
         tasks = [t for t in tasks if t.id in side_ids]
-    validated = _validated(suite.name)
-    results = []
-    for task in _spread(tasks, limit):
+    validated = _own_validated(suite.name)
+    path = _validated_path(suite.name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = threading.Lock()
+    results: list[dict[str, Any]] = []
+
+    def one(task: Any) -> None:
         _progress(f"checking {task.id}")
         try:
             with suite.prepare(task) as ws, ws.runner() as runner:
@@ -145,15 +171,28 @@ def check(
         except Exception as exc:  # noqa: BLE001 - report and go on to the next task
             found = {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:400]}
         found["id"] = task.id
-        results.append(found)
-        validated[task.id] = {
-            "ok": bool(found.get("ok")),
-            "at": datetime.now(tz=UTC).isoformat(timespec="seconds"),
-            "why": found.get("error") or found.get("note"),
-        }
-    path = _validated_path(suite.name)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(validated, indent=2, sort_keys=True), encoding="utf-8")
+        with lock:
+            results.append(found)
+            validated[task.id] = {
+                "ok": bool(found.get("ok")),
+                "at": datetime.now(tz=UTC).isoformat(timespec="seconds"),
+                "why": found.get("error") or found.get("note"),
+            }
+            # Saved after every task, so a long run that stops keeps what it found.
+            path.write_text(json.dumps(validated, indent=2, sort_keys=True), encoding="utf-8")
+        _progress(f"{task.id}: {'ok' if found.get('ok') else 'FAIL'}")
+        if prune_images and hasattr(suite, "drop_image"):
+            suite.drop_image(task)
+
+    picked = _spread(tasks, limit)
+    if jobs <= 1:
+        for task in picked:
+            one(task)
+    else:
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            list(pool.map(one, picked))
+    order = {t.id: i for i, t in enumerate(picked)}
+    results.sort(key=lambda r: order.get(r["id"], 0))
     ok = sum(1 for r in results if r.get("ok"))
     if as_json:
         typer.echo(json.dumps({"checked": len(results), "ok": ok, "results": results}, indent=2))
@@ -176,6 +215,24 @@ def split(
     all_projects: bool = typer.Option(
         False, "--all", help="BugsInPy: keep the heavy projects too."
     ),
+    stratified: bool = typer.Option(
+        False,
+        "--stratified",
+        help="With --freeze: split only checked tasks; whole held-out projects plus a capped "
+        "share of every other project, the rest of that share in a reserve.",
+    ),
+    holdout_projects: list[str] = typer.Option(
+        None, "--holdout-project", help="With --stratified: a project held out whole (repeat)."
+    ),
+    keep_tune: list[str] = typer.Option(
+        None, "--keep-tune", help="With --stratified: a task already tuned on stays in tune."
+    ),
+    cap: int = typer.Option(
+        20, "--cap", min=1, help="With --stratified: most held-out tasks from one project."
+    ),
+    replace: bool = typer.Option(
+        False, "--replace", help="With --freeze: redraw a frozen split (say why in the PR)."
+    ),
     json_out: bool = typer.Option(False, "--json", help="Machine-readable output."),
 ) -> None:
     """Show the frozen tune and held-out sets, or freeze them once (whole projects per side)."""
@@ -183,19 +240,36 @@ def split(
 
     as_json = wants_json(json_out)
     suite = _suite(suite_name, all_projects=all_projects)
+    validated = _validated(suite.name)
+    ok = {k for k, v in validated.items() if v.get("ok")}
     try:
         if freeze:
-            made = splits.make(suite.name, {t.id: t.group for t in suite.tasks()})
-            splits.save(made, folder)
+            groups = {t.id: t.group for t in suite.tasks()}
+            if stratified:
+                made = splits.make_stratified(
+                    suite.name,
+                    groups,
+                    ok,
+                    holdout_groups=holdout_projects or (),
+                    pinned_tune=keep_tune or (),
+                    why_excluded={
+                        k: str(v.get("why") or "") for k, v in validated.items() if k in groups
+                    },
+                    cap=cap,
+                )
+            else:
+                made = splits.make(suite.name, groups)
+            splits.save(made, folder, replace=replace)
         found = splits.load(suite.name, folder)
     except splits.SplitError as exc:
         raise _fail(str(exc), as_json) from None
-    validated = _validated(suite.name)
-    ok = {k for k, v in validated.items() if v.get("ok")}
     data = {
         "suite": found.suite,
+        "method": found.method,
         "tune": len(found.tune),
         "holdout": len(found.holdout),
+        "reserve": len(found.reserve),
+        "excluded": len(found.excluded),
         "tune_validated": len(ok & set(found.tune)),
         "holdout_validated": len(ok & set(found.holdout)),
         "groups": found.groups,
@@ -207,8 +281,10 @@ def split(
     typer.echo(
         f"{found.suite}: tune {data['tune']} tasks ({data['tune_validated']} checked), "
         f"held-out {data['holdout']} ({data['holdout_validated']} checked)"
+        + (f", reserve {data['reserve']}" if found.reserve else "")
+        + (f", not split {data['excluded']}" if found.excluded else "")
     )
-    for side in splits.SPLITS:
+    for side in (*splits.SPLITS, "mixed"):
         groups = sorted(g for g, s in found.groups.items() if s == side)
         typer.echo(f"  {side}: {', '.join(groups)}")
 

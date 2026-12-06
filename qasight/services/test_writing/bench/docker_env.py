@@ -75,6 +75,10 @@ def image_exists(tag: str) -> bool:
     return bool(_docker("images", "-q", tag, check=False))
 
 
+def remove_image(tag: str) -> None:
+    _docker("rmi", "-f", tag, check=False, timeout=300)
+
+
 def shared_dir() -> Path:
     """The folder mounted at the same path inside (the real temp folder)."""
     return Path(tempfile.gettempdir()).resolve()

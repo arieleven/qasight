@@ -91,6 +91,47 @@ def test_frozen_split_refuses_edits_and_redraws(tmp_path):
         splits.load("missing", tmp_path)
 
 
+def test_stratified_split_caps_projects_and_keeps_a_reserve(tmp_path):
+    tasks = _tasks({"big": 100, "mid": 10, "tiny": 2, "whole": 6, "dead": 3})
+    checked = [t for t in tasks if t != "mid-9" and not t.startswith("dead")]
+    made = splits.make_stratified(
+        "x",
+        tasks,
+        checked,
+        holdout_groups=["whole"],
+        pinned_tune=["mid-0", "mid-1", "mid-2"],
+        why_excluded={"mid-9": "gold test passes on the buggy code too"},
+        cap=20,
+    )
+    held = {g: sum(1 for t in made.holdout if tasks[t] == g) for g in ("big", "mid", "tiny")}
+    assert held == {"big": 20, "mid": 3, "tiny": 1}  # 30 % capped at 20; round(0.6) = 1
+    assert len([t for t in made.reserve if tasks[t] == "big"]) == 10
+    assert all(f"whole-{i}" in made.holdout for i in range(6))
+    assert {"mid-0", "mid-1", "mid-2"} <= set(made.tune)
+    assert made.excluded["mid-9"].startswith("gold test")
+    assert made.excluded["dead-0"] == "did not pass check"
+    assert made.groups == {"big": "mixed", "mid": "mixed", "tiny": "mixed", "whole": "holdout"}
+    assert made.tier("whole-0", "whole") == "unseen-project"
+    assert made.tier(made.holdout[0], "big") == "unseen-bug"
+    sides = [made.tune, made.holdout, made.reserve]
+    assert sum(map(len, sides)) == len(checked)
+    # Dropping one project doesn't reshuffle the others.
+    fewer = splits.make_stratified("x", {t: g for t, g in tasks.items() if g != "tiny"}, checked)
+    again = splits.make_stratified("x", tasks, checked)
+    assert [t for t in fewer.holdout if tasks[t] == "big"] == [
+        t for t in again.holdout if tasks[t] == "big"
+    ]
+    splits.save(made, tmp_path)
+    loaded = splits.load("x", tmp_path)
+    assert loaded.ids("reserve") == made.reserve
+    path = splits.manifest_path("x", tmp_path)
+    data = json.loads(path.read_text())
+    data["tune"].append(data["reserve"].pop())
+    path.write_text(json.dumps(data))
+    with pytest.raises(splits.SplitError, match="edited"):
+        splits.load("x", tmp_path)
+
+
 def test_holdout_looks_are_counted_and_capped(tmp_path):
     for n in range(splits.MAX_LOOKS):
         assert splits.check_look(tmp_path, "x", "v1", extra=False) == n
@@ -338,6 +379,13 @@ def test_cli_suites_split_and_check(tmp_path, monkeypatch):
     assert checked.exit_code == 0, checked.output
     assert json.loads(checked.stdout)["ok"] == 1
     assert json.loads((tmp_path / "shop-validated.json").read_text())["shop-money"]["ok"]
+    # Checks run several at once and keep each task's result.
+    both = runner.invoke(
+        app, ["test-bench", "check", "shop", "--split", "all", "-j", "2", "--json"]
+    )
+    assert both.exit_code == 0, both.output
+    assert json.loads(both.stdout)["checked"] == 3
+    assert len(json.loads((tmp_path / "shop-validated.json").read_text())) == 3
     refused = runner.invoke(
         app,
         ["test-bench", "run", "shop", "--split", "tune", "--id", "shop-tax", "--solver", "gold"],
