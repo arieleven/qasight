@@ -130,6 +130,22 @@ _NOT_FOR_TESTS: Final[frozenset[str]] = frozenset(
         "wheel",
     }
 )  # fmt: skip
+_SELF_INSTALL = re.compile(r"pip3?\s+install\b.*\s(-e\s+)?\.(\[[^\]]*\])?(\s|$)")
+
+
+def _installs_self(command: str) -> bool:
+    """A setup.sh line like ``python -m pip install -ve .`` (the project from its folder)."""
+    return bool(_SELF_INSTALL.search(command + " "))
+
+
+def declared_test_extras(root: Path) -> list[str]:
+    """Test extras the project declares (``extras_require``), so none is installed blind."""
+    text = "".join(
+        read_any(root / name) for name in ("setup.py", "setup.cfg") if (root / name).is_file()
+    )
+    return [e for e in _TEST_EXTRAS if re.search(rf"""['"]?\b{e}\b['"]?\s*[:=]""", text)]
+
+
 _REQUIREMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(\[[^\]]*\])?\s*([<>=!~].*)?$")
 
 
@@ -383,9 +399,10 @@ class BugsInPySuite:
         ):
             # The exact freeze, with no resolving (new transitive versions break old code).
             self._install_frozen(name, root, lines)
-            for command in setup_commands(setup):
+            setup_lines = setup_commands(setup)
+            for command in setup_lines:
                 docker_env.exec_in(name, command + " || true", workdir=root)
-            self._install_missing(name, root)
+            self._install_missing(name, root, installs_self=any(map(_installs_self, setup_lines)))
             docker_env.exec_in(
                 name,
                 "python -c 'import pytest' 2>/dev/null || python -m pip install -q pytest; "
@@ -432,7 +449,7 @@ class BugsInPySuite:
             )
 
     @staticmethod
-    def _install_missing(name: str, root: Path) -> None:
+    def _install_missing(name: str, root: Path, *, installs_self: bool = False) -> None:
         """What BugsInPy's freeze left out, never changing a version it pinned.
 
         BugsInPy's setup.sh installs the project itself (``setup.py develop``), which
@@ -444,6 +461,7 @@ class BugsInPySuite:
         fails and is skipped rather than downgrading the working environment.
         """
         packaged = (root / "setup.py").is_file() or (root / "pyproject.toml").is_file()
+        extras = declared_test_extras(root)
         wanted = test_requirements(root)
         if not wanted and not packaged:
             return
@@ -456,7 +474,8 @@ class BugsInPySuite:
         )
         pip = f"python -m pip install -q -c {shlex.quote(str(constraints))} "
         quiet = " >/dev/null 2>&1 || true"
-        if packaged:
+        if packaged and not installs_self:
+            # Skipped when setup.sh already built it (matplotlib): C builds take minutes.
             docker_env.exec_in(name, pip + "--no-build-isolation -e ." + quiet, workdir=root)
         if wanted:
             (folder / "test-requirements.txt").write_text("\n".join(wanted) + "\n", "utf-8")
@@ -470,7 +489,7 @@ class BugsInPySuite:
                 for line in wanted:
                     docker_env.exec_in(name, pip + shlex.quote(line) + quiet, workdir=root)
         if packaged:
-            for extra in _TEST_EXTRAS:
+            for extra in extras:
                 docker_env.exec_in(
                     name, pip + f"--no-build-isolation -e '.[{extra}]'" + quiet, workdir=root
                 )
