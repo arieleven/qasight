@@ -20,6 +20,11 @@ test-bench``: real bugs caught, mutmut, coverage) and lets the user pick.
     Pynguin (se2p/pynguin), search-based generation with no model at all.
     Needs Python 3.10+ and imports the module, so it runs in an isolated
     environment.
+``hypothesis``
+    Hypothesis' ghostwriter (HypothesisWorks/hypothesis, MPL-2.0): a property
+    test per public function, no model. ``claude-code --properties`` adds a pass
+    where Claude writes the properties and Hypothesis searches the inputs
+    (:mod:`.properties`).
 """
 
 from __future__ import annotations
@@ -85,6 +90,15 @@ ENGINES: Final[tuple[Engine, ...]] = (
         "MIT",
         "https://github.com/se2p/pynguin",
     ),
+    Engine(
+        "hypothesis",
+        "Hypothesis ghostwriter",
+        "Property tests with no model: Hypothesis searches odd inputs and option combinations.",
+        "pip install 'hypothesis[cli]' in the project's Python; it imports your code",
+        False,
+        "MPL-2.0",
+        "https://hypothesis.readthedocs.io/en/latest/ghostwriter.html",
+    ),
 )
 ENGINES_BY_ID: Final[dict[str, Engine]] = {e.id: e for e in ENGINES}
 
@@ -136,6 +150,50 @@ PROBE_PROMPT = """Now a probe pass on `{out}`, the tests you wrote for `{target}
 Add the missing tests to `{out}` and run `{python} -m pytest {out} -q` until every test passes
 on the current code. Don't change any file except `{out}`. When the tests pass, stop.
 """
+
+
+PROPERTIES_PROMPT = """Now a property pass on `{out}`, the tests you wrote for `{target}`.
+
+Add Hypothesis property tests to `{out}` (`from hypothesis import assume, given, strategies as st`).
+
+- Each property states what must hold for every input the docstrings, comments and callers
+  allow: a round trip, an invariant (length, order, type, range, what is kept or dropped),
+  idempotence, agreement with a simpler way to compute the same thing, or how the output must
+  change when the input changes. Not only "it does not crash".
+- Strategies must reach the odd values: empty, one item, punctuation and unicode inside words
+  (`+`, `'`, `-`, `/`), separators, None, 0, negatives, huge numbers, generators with no len().
+- Draw the options together in one test (`st.booleans()`, `st.none() | ...`,
+  `st.sampled_from(...)`), so combinations are tried, not one option at a time.
+- Narrow a strategy or use `assume()` for inputs the code rejects by design; never wrap the call
+  in a bare try/except.
+{skeleton}
+Keep the tests already in the file. Run `{python} -m pytest {out} -q` until every test passes on
+the current code. A property that fails although the code's own docs promise it may be a real
+bug: take it out of the file and name it in your last message. Don't change any file except
+`{out}`. When the tests pass, stop.
+"""
+
+SKELETON_INTRO = """
+Hypothesis' ghostwriter suggests these starting points (only "does not crash" checks and the
+round trips it spotted). Give them real assertions and wider strategies:
+
+```python
+{code}
+```
+"""
+
+
+def properties_brief(
+    root: Path, target: str, *, python: str, install: bool
+) -> tuple[str | None, str | None]:
+    """(the skeleton part of the properties prompt, None), or (None, why it can't run)."""
+    from . import properties
+
+    missing = properties.ensure(python, root, install=install)
+    if missing:
+        return None, missing
+    code, _why = properties.ghostwrite(python, root, target)
+    return (SKELETON_INTRO.format(code=code.strip()) if code else ""), None
 
 
 def _agent(
@@ -201,11 +259,15 @@ def claude_code(
     max_turns: int = 40,
     timeout_s: float = 3600.0,
     probe: bool = False,
+    properties: bool = False,
+    install: bool = False,
 ) -> EngineRun:
     """Plain Claude Code with file tools, and Bash only for the project's own pytest.
 
     With *probe*, a second call hands it the probe brief (:mod:`.probe`): the odd values,
-    option pairs, near-miss negatives and machine constants writers skip.
+    option pairs, near-miss negatives and machine constants writers skip. With
+    *properties*, another call has it add Hypothesis property tests (:mod:`.properties`);
+    *install* lets that pass install Hypothesis into a throwaway environment.
     """
     from qasight.services.ai.providers.claude_code_provider import resolve_claude_cli
 
@@ -246,6 +308,28 @@ def claude_code(
             run.info["probe"] = error2 or payload2.get("subtype") or "done"
         else:
             run.info["probe"] = "nothing to probe"
+    if properties and path.is_file():
+        skeleton, missing = properties_brief(root, target, python=python, install=install)
+        if missing:
+            run.info["properties"] = missing
+        else:
+            _done, payload3, error3 = ask(
+                PROPERTIES_PROMPT.format(
+                    target=target, out=out_rel, python=python, skeleton=skeleton or ""
+                )
+            )
+            _add_usage(run, payload3)
+            run.info["properties"] = error3 or payload3.get("subtype") or "done"
+            last = payload3.get("result")
+            if isinstance(last, str) and last.strip():
+                run.info["properties_note"] = last.strip()[-600:]
+            if path.is_file():
+                from . import properties as properties_mod
+
+                text = path.read_text(encoding="utf-8")
+                pinned = properties_mod.pin(text)
+                if pinned != text:
+                    path.write_text(pinned, encoding="utf-8")
     run.seconds = round(time.monotonic() - started, 1)
     if path.is_file():
         run.tests = [path]
@@ -376,4 +460,54 @@ def pynguin(
     dest.parent.mkdir(exist_ok=True)
     shutil.copy2(produced[0], dest)
     run.tests = [dest]
+    return run
+
+
+def hypothesis(
+    root: Path,
+    target: str,
+    *,
+    python: str,
+    out: str | None = None,
+    install: bool = False,
+    runner: Any = None,
+    pytest_args: tuple[str, ...] = (),
+) -> EngineRun:
+    """Hypothesis' ghostwriter on one module, pinned, minus tests that fail on this code.
+
+    The failing ones are listed in ``info["failing_on_current"]``: each crashed on some
+    input, which is either a bug or an input the code rejects by design.
+    """
+    from . import properties
+    from .runner import Runner
+
+    run = EngineRun("hypothesis", model="none")
+    started = time.monotonic()
+    missing = properties.ensure(python, root, install=install)
+    if missing:
+        run.error = missing
+        return run
+    code, why = properties.ghostwrite(python, root, target)
+    if code is None:
+        run.error = why
+        return run
+    path = root / (out or f"tests/test_{Path(target).stem}_hypothesis.py")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(properties.pin(code), encoding="utf-8")
+    own = runner is None
+    active = runner or Runner(root, python=python, extra_args=pytest_args)
+    try:
+        passed, failing = properties.keep_passing(active, path)
+    finally:
+        if own:
+            active.close()
+    run.seconds = round(time.monotonic() - started, 1)
+    run.info["failing_on_current"] = failing or None
+    if passed == 0:
+        run.error = "no ghostwritten test passes on the current code" + (
+            f" ({len(failing)} failed)" if failing else ""
+        )
+        path.unlink(missing_ok=True)
+        return run
+    run.tests = [path]
     return run

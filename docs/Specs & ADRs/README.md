@@ -2,7 +2,7 @@
 type: spec
 status: current
 created: 2026-06-25
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # Specs & ADRs
@@ -30,7 +30,7 @@ Design decisions that still describe the code. The code is the source of truth; 
 | Test-writing pipeline: `qasight write-tests` with quick, balanced and max levels, planted-bug quality score, and the tokens against quality curve in Settings | [Test-Writing Pipeline and Quality Curve - 2026-12-04](Test-Writing%20Pipeline%20and%20Quality%20Curve%20-%202026-12-04.md) |
 | Mixed models in test writing (`--model haiku+sonnet`), the `raise-bar` level (harder planted bugs and tricky inputs until nothing is left), and the cost axis with the best-value point | [Mixed Models and Raise the Bar - 2026-12-05](Mixed%20Models%20and%20Raise%20the%20Bar%20-%202026-12-05.md) |
 | Outside benchmarks for test writing: BugsInPy real bugs (Defects4J method), mutmut and coverage, Inspect AI, frozen held-out split by project with counted looks, versioned score, Pynguin baseline, kept tests | [Outside Benchmarks for Test Writing - 2026-12-05](Outside%20Benchmarks%20for%20Test%20Writing%20-%202026-12-05.md) |
-| Test-writing engines: Claude Code (default), our pipeline, CoverUp and Pynguin behind `write-tests --engine`, all scored by `test-bench`; drafts merged without a model | [Test-Writing Engines - 2026-12-05](Test-Writing%20Engines%20-%202026-12-05.md) |
+| Test-writing engines: Claude Code (default), our pipeline, CoverUp, Pynguin and Hypothesis behind `write-tests --engine` (plus a Claude-written property pass), all scored by `test-bench`; drafts merged without a model | [Test-Writing Engines - 2026-12-05](Test-Writing%20Engines%20-%202026-12-05.md) |
 | Overall test score for written tests: harder and unseen bugs, refactor safety, cemented bugs, FIRST, test code, lean, real doubts; `--assess` and `--fixed` | [Overall Test Score - 2026-12-05](Overall%20Test%20Score%20-%202026-12-05.md) |
 | Agent trust checks: "can you trust this green?" warnings for test edits, bent literals and new skip markers, `expect:` rules for them, a run receipt in `summary --json`, and a write-tests skill, from the agent-trust pilot | [Agent Trust Checks - 2026-12-04](Agent%20Trust%20Checks%20-%202026-12-04.md) |
 | Agent-ready failures: rule-based failure briefs, MCP drill-down (get_failure, logs), "did the right tests run" checks and `expect:` rules, triage skills, flaky categories, CTRF, `--repeat-new`, issue reopen and Jira | [Agent-Ready Failures and Evidence Checks - 2026-11-28](Agent-Ready%20Failures%20and%20Evidence%20Checks%20-%202026-11-28.md) |

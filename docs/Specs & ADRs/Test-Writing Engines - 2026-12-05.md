@@ -52,8 +52,18 @@ Close published work: arXiv 2606.08588 (BugsInPy tests with the bug diff given, 
 
 `probe.py` builds the brief from the code with `ast` and no model: options and required inputs with odd values, pairs of options read together in one condition or expression first (then the rest, two options at a time; all-pairs rows that change many at once were rejected because one rejected value hides the pair), matched literals, machine constants, raised errors; ruff's PT011/PT012/PT017 (every exception type needs `match=`) flag weak raises. `--probe` adds it to any engine. It was shaped on the tune bugs only; the held-out `black` bugs decide whether it works.
 
+## Hypothesis engine and property pass (2026-12-06)
+
+The missed-bug study's triggers (an odd value, two options at once) are what property-based testing searches for, and Hypothesis (MPL-2.0) is the free standard for it in Python, so it joins as an engine instead of QASight growing its own input generator.
+
+- `hypothesis` engine, no model: `hypothesis.extra.ghostwriter.magic` on the target module (run with the project's Python, since it imports the code). Tests that fail on the current code are taken out and listed as `failing_on_current`: each crashed on some input, a bug or an input rejected by design. The ghostwriter's oracles are weak (no crash, round trips it spots), so this is the no-model property baseline, as Pynguin is the no-model search baseline.
+- `claude-code --properties`: a further Claude Code pass adds property tests with real oracles (round trips, invariants, agreement with a simpler computation, metamorphic changes), strategies that reach odd values, and options drawn together, starting from the ghostwriter's skeleton. The model knows what should hold; Hypothesis finds the input that breaks it. Composes with `--probe` (label `+probe+properties`).
+- Every `@given` test gets a pinned `settings` decorator (`derandomize=True`, `database=None`, no deadline), per test rather than a loaded profile so the project's other suites keep theirs. The same file then finds the same inputs on every run, which keeps the Defects4J protocol's five stability runs and the buggy/fixed comparison fair, and writes nothing to `.hypothesis/`.
+- The benchmark installs `hypothesis[cli]` into a task's throwaway container when missing; `write-tests` never installs into a user's environment and says what to install instead. Code: `qasight/services/test_writing/properties.py`.
+- Not added to the `qasight` pipeline: it hasn't beaten plain Claude Code yet (table above), so the new pass goes on the default engine first.
+
 ## Next
 
-- Run the engines on the checked BugsInPy tune bugs (on the Mac, after asking: model runs share the plan's usage limit).
+- Run the engines on the checked BugsInPy tune bugs (on the Mac, after asking: model runs share the plan's usage limit). Next comparison: `hypothesis` and `claude-code --properties` against plain Claude Code on the tune split.
 - A Settings → Test writing engine picker, like Code quality's tool toggles.
 - More engines worth adding once they run without a paid key: open SWT-bench agents (ReProAgent and others).
