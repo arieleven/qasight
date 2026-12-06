@@ -161,9 +161,23 @@ def install_line(packages: Sequence[str]) -> str:
     return "python -m pip install -q " + " ".join(shlex.quote(p) for p in packages)
 
 
+# Warnings today's gcc (12, in the python base images) raises in old C and Cython output.
+# Old projects build with ``-Werror`` (pandas does), so each would stop the build. A
+# ``-Wno-error=<name>`` keeps it a warning even when ``-Werror`` comes later on the line.
+_OLD_C_WARNINGS: Final[tuple[str, ...]] = (
+    "array-bounds", "stringop-overflow", "stringop-overread", "stringop-truncation",
+    "maybe-uninitialized", "use-after-free", "dangling-pointer", "deprecated-declarations",
+    "unused-function", "unused-variable", "unused-but-set-variable", "misleading-indentation",
+    "discarded-qualifiers", "incompatible-pointer-types", "int-conversion",
+    "implicit-function-declaration", "cpp", "free-nonheap-object", "address",
+)  # fmt: skip
+OLD_C_FLAGS: Final[str] = " ".join(f"-Wno-error={w}" for w in _OLD_C_WARNINGS)
+
+
 def env_flag() -> dict[str, str]:
     # A source export has no git metadata: setuptools-scm projects need a stand-in version.
     return {
+        "CFLAGS": OLD_C_FLAGS,
         "PIP_DISABLE_PIP_VERSION_CHECK": "1",
         "PIP_NO_INPUT": "1",
         "SETUPTOOLS_SCM_PRETEND_VERSION": "0.0.0",

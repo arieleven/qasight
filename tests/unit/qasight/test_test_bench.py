@@ -729,3 +729,12 @@ def test_missing_from_pip_check_and_cython_cap():
     assert bugsinpy.cap_newer("cython>=0.25") == "cython>=0.25,<3"
     assert bugsinpy.cap_newer("Cython==0.29.21") == "Cython==0.29.21"
     assert bugsinpy.cap_newer("six") == "six"
+
+
+def test_env_flag_keeps_new_gcc_warnings_from_failing_old_c_builds() -> None:
+    from qasight.services.test_writing.bench import docker_env
+
+    flags = docker_env.env_flag()["CFLAGS"].split()
+    # pandas builds with -Werror; gcc 12 flags its Cython output with array-bounds.
+    assert "-Wno-error=array-bounds" in flags
+    assert all(f.startswith("-Wno-error=") for f in flags)
