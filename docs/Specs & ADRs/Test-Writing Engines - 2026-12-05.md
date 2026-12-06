@@ -38,7 +38,8 @@ Free tools already write strong tests. Plain Claude Code with Opus 5.5 scores 87
 | Claude Code + Sonnet | 7/12 | 78.7 | 95.5 / 92.1 | $2.70 | 42 min |
 | QASight pipeline, Haiku, review | 6/12 | (1 task) | 92.5 / 87.2 | $1.28 | 2 h 20 |
 | QASight pipeline, Haiku+Sonnet, bug-hunt | 7/12 | (3 tasks) | 97.0 / 92.8 | $10.02 | 2 h 46 |
-| Pynguin | 1/12 | (not applicable on 3.7) | 58.5 / 39.5 | 0 | 28 min |
+| Pynguin (host 3.12, crashed 10/12) | 1/12 | (not applicable on 3.7) | 58.5 / 39.5 | 0 | 28 min |
+| Pynguin 0.48 in a 3.10 side image (2026-12-06) | 0/12 | 9.0 (7 tasks) | 53.4 / 21.6 | 0 | 62 min |
 
 - High coverage and mutation scores did not predict catching real bugs: the developers' tests have the lowest of both and catch all 12. Detection stays the headline.
 - No two AI engines differ significantly (McNemar p >= 0.5 with 12 tasks). Plain Claude Code + Sonnet ties the best pipeline level at about a quarter of the cost and time, so the pipeline has not yet earned its place over the default engine.
@@ -64,6 +65,7 @@ Pynguin crashed on 10 of 12 tune bugs because it ran on the host's 3.12 while tq
 - Fault detection now counts a strict xfail as green: Pynguin writes every expected exception as `@pytest.mark.xfail(strict=True)`, which passes when the call raises and fails (xpass) when the buggy code no longer raises. Before, those tests never counted as stable.
 - Host runs (`write-tests --engine pynguin`, the shop suite) keep the not-applicable check below 3.10. A package's `__init__.py` is passed as the package name.
 - First tries in the cloud: thefuck-1 ran on 3.10 (one test). black-1 crashed 0.17 (black's click entry point read Pynguin's own arguments, then "Bug in Pynguin!") and 0.48 on 3.10 (bytecode stack size). PySnooper-1 hung 0.17 and fails to import on 3.10 (`collections.Mapping`). tqdm-1 deadlocks: a tqdm bar's `__del__` takes tqdm's lock inside Pynguin's own logging while tqdm's monitor thread holds it. These are Pynguin's limits on old code, not setup faults.
+- Tune run in the cloud (12 bugs, 60 s search, all on the 3.10 side image with Pynguin 0.48.0): tests for 10 of 12 (tqdm-1 and tqdm-3 hung), **0 of 12 detected** (95% CI 0 to 24%), mutmut 2 at 9.0 on 7 tasks, line coverage 53%. So the no-model baseline is now a real one, and it catches none of these bugs: the AI engines' 5 to 7 of 12 is not a setup artefact.
 
 ## Next
 
