@@ -363,6 +363,8 @@ settings:
   publish: true                                  # TESTO_PUBLISH
   run_news: true                                 # TESTO_RUN_NEWS
   write_tests: {quality: review}                 # TESTO_WRITE_TESTS_QUALITY
+  # write_tests also takes engine: claude-code|qasight|coverup|pynguin (TESTO_WRITE_TESTS_ENGINE)
+  # and probe: true|false (TESTO_WRITE_TESTS_PROBE)
 ```
 
 ### Editor autocomplete
@@ -1115,7 +1117,7 @@ Writes a pytest file for one Python file with the engine you pick, like Code qua
 | `coverup` | [CoverUp](https://github.com/plasma-umass/coverup), coverage-guided LLM test generation, into `tests/test_coverup_*.py` | `pip install coverup` and its own `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`; never run on the plan login |
 | `pynguin` | [Pynguin](https://github.com/se2p/pynguin), search-based generation with no model | `pip install pynguin` (Python 3.10+); it imports your code, so run it isolated |
 
-Default: `--engine` > `QASIGHT_WRITE_TESTS_ENGINE` > `qasight` when a pipeline-only option is given (`--quality`, `--steps`, `--drafts`, `--rounds`) > `claude-code`. Another engine's run gets the same `--assess` score, `score_version` and `written` fingerprints, and is recorded, but stays off the level curve (it has no levels); `--model` passes the model to Claude Code or CoverUp. Exit `3` when the engine can't run or writes nothing.
+Default: `--engine` > `QASIGHT_WRITE_TESTS_ENGINE` (or `settings: {write_tests: {engine}}` in `qasight.yaml`) > `qasight` when a pipeline-only option is given (`--quality`, `--steps`, `--drafts`, `--rounds`) > the engine picked in **Settings → Test writing** > `claude-code`. `qasight write-tests --engines` lists the engines, whether each can run here, and which engine and probe setting a run would use and why. Another engine's run gets the same `--assess` score, `score_version` and `written` fingerprints, and is recorded, but stays off the level curve (it has no levels); `--model` passes the model to Claude Code or CoverUp. Exit `3` when the engine can't run or writes nothing.
 
 The `qasight` engine is a staged pipeline that scores the tests against planted bugs and keeps tokens and quality for the cost and quality curve (UI: **Settings → Test writing**). Design: [Test-Writing Pipeline and Quality Curve](../Specs%20&%20ADRs/Test-Writing%20Pipeline%20and%20Quality%20Curve%20-%202026-12-04.md). Code: `qasight/services/test_writing/`.
 
@@ -1130,6 +1132,7 @@ qasight write-tests src/shop/cart.py --spec ticket.md --quality write
 qasight write-tests src/shop/cart.py -q write --model opus # Claude Code model aliases: haiku, sonnet, opus
 qasight write-tests shop/tax.py --fixed fixed/shop/tax.py # the code's correct version: cemented bug, real doubts
 qasight write-tests shop/tax.py --assess tests/test_tax.py  # score an existing test file; no model call
+qasight write-tests --engines                           # engines, readiness, the default and why
 qasight write-tests --plan --quality review              # the steps a level runs; no model call
 qasight write-tests --curve [FILE] [--import runs.jsonl] # the recorded curve, one per model
 qasight write-tests --curve --model sonnet               # one model's curve
@@ -1151,9 +1154,10 @@ qasight write-tests --curve --model sonnet               # one model's curve
 | `--fixed FILE` | The code's correct version, when FILE carries a known real bug: scores whether the tests cement it and how many doubts are real |
 | `--no-assess` | Skip the whole-suite assessment at each level end |
 | `--rounds N` | `raise-bar`: rounds of the loop at most (default 4) |
-| `--probe` | Add the probe step, with any engine: read the target with `ast` for the inputs writers skip (each option's odd values alone, pairs of options the code reads together first, near-miss negatives for the literals it matches, machine constants such as `os.pathsep` to patch, `match=` for every `pytest.raises`) and ask for tests covering them. In the pipeline it runs after the trust checks and is in no level, so the curve keeps its meaning; Claude Code gets it as a second pass. ruff's PT011/PT012/PT017 findings are fixed in the same pass. From the [missed-bug study](../Specs%20&%20ADRs/Test-Writing%20Engines%20-%202026-12-05.md) |
+| `--probe` / `--no-probe` | Default: `QASIGHT_WRITE_TESTS_PROBE` (or `settings: {write_tests: {probe}}`) > the probe switch in Settings → Test writing > off. Add the probe step, with any engine: read the target with `ast` for the inputs writers skip (each option's odd values alone, pairs of options the code reads together first, near-miss negatives for the literals it matches, machine constants such as `os.pathsep` to patch, `match=` for every `pytest.raises`) and ask for tests covering them. In the pipeline it runs after the trust checks and is in no level, so the curve keeps its meaning; Claude Code gets it as a second pass. ruff's PT011/PT012/PT017 findings are fixed in the same pass. From the [missed-bug study](../Specs%20&%20ADRs/Test-Writing%20Engines%20-%202026-12-05.md) |
 | `--drafts N` | The write step asks for N drafts (1 to 8, default 1) and merges them without a model: imports once, the first helper of a name, every test (a clashing name gets `_d<N>`). Testuary's first phase |
 | `--engine` | `claude-code`, `qasight`, `coverup` or `pynguin`; see the table above |
+| `--engines` | List the engines with a readiness check and the engine and probe a run would use (and why); no model call |
 | `--no-stop-early` | Run the second round even when no planted bug is left to catch |
 | `--no-judge` | Skip the no-op check: by default one model call at the end names the uncaught held-out planted bugs that change no result (with a reason each), and they leave the score |
 | `--no-record` | Don't keep the run for the curve |
