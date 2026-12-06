@@ -692,3 +692,19 @@ def test_pin_fallbacks_for_yanked_releases():
     assert bugsinpy.pin_fallbacks("numpy==1.19.0rc2") == ["numpy==1.19.0", "numpy~=1.19.0"]
     assert bugsinpy.pin_fallbacks("six==1.15") == ["six~=1.15.0"]
     assert bugsinpy.pin_fallbacks("requests>=2") == []
+
+
+def test_blocking_pin_and_self_install_and_extras(tmp_path):
+    message = (
+        "ERROR: Ignored the following versions ...\n"
+        "ERROR: No matching distribution found for mysql-connector-python==8.0.20\n"
+    )
+    lines = ["six==1.15.0", "mysql_connector_python==8.0.20"]
+    assert bugsinpy.blocking_pin(message, lines) == "mysql_connector_python==8.0.20"
+    assert bugsinpy.blocking_pin("ERROR: Failed building wheel for PyYAML", ["pyyaml==5.1"])
+    assert bugsinpy.blocking_pin("some other failure", lines) is None
+    assert bugsinpy._installs_self("python -mpip install -ve .")
+    assert bugsinpy._installs_self("pip install -e .[test]")
+    assert not bugsinpy._installs_self("pip install pytest==3.10.1")
+    (tmp_path / "setup.py").write_text("setup(extras_require={'tests': ['pytest']})")
+    assert bugsinpy.declared_test_extras(tmp_path) == ["tests"]

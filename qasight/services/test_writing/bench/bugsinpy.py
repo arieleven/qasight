@@ -449,6 +449,36 @@ class BugsInPySuite:
             )
 
     @staticmethod
+    def _declared_deps(name: str, root: Path) -> dict[str, list[str]] | None:
+        """``setup.py egg_info``'s requires.txt by section ("" is install_requires).
+
+        Read without building the project (pandas' C build takes minutes, and
+        ``prepare`` builds it anyway). None when there is no setup.py or it fails.
+        """
+        if not (root / "setup.py").is_file():
+            return None
+        info = root.parent / "egg-info"
+        info.mkdir(exist_ok=True)
+        code, _ = docker_env.exec_output(
+            name,
+            f"python setup.py -q egg_info --egg-base {shlex.quote(str(info))}",
+            workdir=root,
+            timeout=600,
+        )
+        found = sorted(info.glob("*.egg-info/requires.txt"))
+        if code != 0 or not found:
+            return None
+        sections: dict[str, list[str]] = {"": []}
+        current = ""
+        for line in read_any(found[0]).splitlines():
+            if line.startswith("["):
+                current = line.strip("[]").split(":", 1)[0]
+                sections.setdefault(current, [])
+            elif line.strip():
+                sections[current].append(line.strip())
+        return sections
+
+    @staticmethod
     def _install_missing(name: str, root: Path, *, installs_self: bool = False) -> None:
         """What BugsInPy's freeze left out, never changing a version it pinned.
 
@@ -474,7 +504,14 @@ class BugsInPySuite:
         )
         pip = f"python -m pip install -q -c {shlex.quote(str(constraints))} "
         quiet = " >/dev/null 2>&1 || true"
-        if packaged and not installs_self:
+        declared = BugsInPySuite._declared_deps(name, root) if packaged else None
+        if declared is not None:
+            # Dependencies and test extras from egg_info, without building the project.
+            deps = list(declared[""]) if not installs_self else []
+            deps += [d for e in extras for d in declared.get(e, [])]
+            wanted = [*deps, *(w for w in wanted if w not in deps)]
+            extras = []
+        elif packaged and not installs_self:
             # Skipped when setup.sh already built it (matplotlib): C builds take minutes.
             docker_env.exec_in(name, pip + "--no-build-isolation -e ." + quiet, workdir=root)
         if wanted:
