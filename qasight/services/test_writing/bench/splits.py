@@ -179,8 +179,11 @@ def make_stratified(  # noqa: PLR0913 - one knob per rule
         reserve += spare
         tune += [t for t in members if t not in drawn]
         sides[name] = "mixed" if held else "tune"
+    reasons = why_excluded or {}
     excluded = {
-        t: (why_excluded or {}).get(t) or "did not pass check" for t in sorted(tasks) if t not in ok
+        t: (reasons.get(t) or "did not pass check") if t in reasons else "not checked"
+        for t in sorted(tasks)
+        if t not in ok
     }
     tune.sort()
     holdout.sort()

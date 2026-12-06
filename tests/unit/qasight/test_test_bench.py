@@ -109,7 +109,7 @@ def test_stratified_split_caps_projects_and_keeps_a_reserve(tmp_path):
     assert all(f"whole-{i}" in made.holdout for i in range(6))
     assert {"mid-0", "mid-1", "mid-2"} <= set(made.tune)
     assert made.excluded["mid-9"].startswith("gold test")
-    assert made.excluded["dead-0"] == "did not pass check"
+    assert made.excluded["dead-0"] == "not checked"
     assert made.groups == {"big": "mixed", "mid": "mixed", "tiny": "mixed", "whole": "holdout"}
     assert made.tier("whole-0", "whole") == "unseen-project"
     assert made.tier(made.holdout[0], "big") == "unseen-bug"
