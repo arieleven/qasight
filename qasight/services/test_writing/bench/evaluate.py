@@ -59,7 +59,9 @@ def fault_detection(
     )
     if not stable:
         note = (
-            "no test passed all runs on the fixed code" if first.reported else "tests did not run"
+            "no test passed all runs on the fixed code"
+            if first.reported
+            else "tests did not run: " + _why_not_run(first)
         )
         return FaultResult(False, 0, steady.flaky, failing_fixed, note=note)
     workspace.use("buggy")
@@ -94,6 +96,15 @@ def fault_detection(
         detecting=detecting,
         only_errors=bool(detecting) and len(errors) == len(detecting),
     )
+
+
+def _why_not_run(run: Any) -> str:
+    """The run's own reason, so a broken environment is recorded as one."""
+    if run.timed_out:
+        return "timed out"
+    lines = [line.strip() for line in str(run.output).splitlines() if line.strip()]
+    errors = [line for line in lines if "Error" in line or line.startswith(("E ", "ERROR"))]
+    return ((errors or lines or ["no output"])[-1])[:200]
 
 
 def gold_check(workspace: Workspace, runner: Runner) -> dict[str, Any]:
