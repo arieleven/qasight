@@ -2,7 +2,7 @@
 type: spec
 status: current
 created: 2026-12-05
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # Test-Writing Engines - 2026-12-05
