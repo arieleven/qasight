@@ -129,26 +129,18 @@ code. Don't change any file except `{out}`. When the tests pass, stop.
 """
 
 
-def claude_code(
-    root: Path,
-    target: str,
-    *,
-    python: str,
-    out: str | None = None,
-    model: str = "",
-    max_turns: int = 40,
-    timeout_s: float = 3600.0,
-) -> EngineRun:
-    """Plain Claude Code with file tools, and Bash only for the project's own pytest."""
-    from qasight.services.ai.providers.claude_code_provider import resolve_claude_cli
+PROBE_PROMPT = """Now a probe pass on `{out}`, the tests you wrote for `{target}`.
 
-    run = EngineRun("claude-code", model=model or "default")
-    exe = resolve_claude_cli()
-    if exe is None:
-        run.error = "Claude Code CLI not found (npm install -g @anthropic-ai/claude-code)"
-        return run
-    out_rel = out or f"tests/test_{Path(target).stem}_claude_code.py"
-    (root / out_rel).parent.mkdir(parents=True, exist_ok=True)
+{brief}
+
+Add the missing tests to `{out}` and run `{python} -m pytest {out} -q` until every test passes
+on the current code. Don't change any file except `{out}`. When the tests pass, stop.
+"""
+
+
+def _agent(
+    exe: str, root: Path, prompt: str, *, python: str, model: str, max_turns: int, timeout_s: float
+) -> tuple[subprocess.CompletedProcess[str] | None, dict[str, Any], str | None]:
     command = [
         exe,
         "--print",
@@ -166,11 +158,10 @@ def claude_code(
     ]
     if model and model.lower() != "default":
         command += ["--model", model]
-    started = time.monotonic()
     try:
         done = subprocess.run(  # nosec: B603 - fixed argv, shell=False
             command,
-            input=AGENT_PROMPT.format(target=target, out=out_rel, python=python),
+            input=prompt,
             cwd=root,
             capture_output=True,
             text=True,
@@ -180,26 +171,87 @@ def claude_code(
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        run.error = f"Claude Code did not finish: {exc}"
-        return run
-    run.seconds = round(time.monotonic() - started, 1)
+        return None, {}, f"Claude Code did not finish: {exc}"
     try:
         payload = json.loads(done.stdout or "{}")
     except ValueError:
         payload = {}
-    usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
-    run.tokens = sum(
+    return done, payload if isinstance(payload, dict) else {}, None
+
+
+def _add_usage(run: EngineRun, payload: dict[str, Any]) -> None:
+    found = payload.get("usage")
+    usage: dict[str, Any] = found if isinstance(found, dict) else {}
+    run.tokens += sum(
         int(usage.get(k) or 0)
         for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens")
     )
     cost = payload.get("total_cost_usd")
-    run.cost_usd = float(cost) if isinstance(cost, int | float) else None
+    if isinstance(cost, int | float):
+        run.cost_usd = (run.cost_usd or 0.0) + float(cost)
+
+
+def claude_code(
+    root: Path,
+    target: str,
+    *,
+    python: str,
+    out: str | None = None,
+    model: str = "",
+    max_turns: int = 40,
+    timeout_s: float = 3600.0,
+    probe: bool = False,
+) -> EngineRun:
+    """Plain Claude Code with file tools, and Bash only for the project's own pytest.
+
+    With *probe*, a second call hands it the probe brief (:mod:`.probe`): the odd values,
+    option pairs, near-miss negatives and machine constants writers skip.
+    """
+    from qasight.services.ai.providers.claude_code_provider import resolve_claude_cli
+
+    run = EngineRun("claude-code", model=model or "default")
+    exe = resolve_claude_cli()
+    if exe is None:
+        run.error = "Claude Code CLI not found (npm install -g @anthropic-ai/claude-code)"
+        return run
+    out_rel = out or f"tests/test_{Path(target).stem}_claude_code.py"
+    (root / out_rel).parent.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
+
+    def ask(prompt: str) -> tuple[Any, dict[str, Any], str | None]:
+        return _agent(
+            exe, root, prompt, python=python, model=model, max_turns=max_turns, timeout_s=timeout_s
+        )
+
+    done, payload, error = ask(AGENT_PROMPT.format(target=target, out=out_rel, python=python))
+    if error:
+        run.error = error
+        return run
+    _add_usage(run, payload)
     run.info = {"turns": payload.get("num_turns"), "stop": payload.get("subtype")}
     path = root / out_rel
+    if probe and path.is_file():
+        from . import probe as probe_mod
+
+        brief = probe_mod.brief_text(probe_mod.analyze((root / target).read_text(encoding="utf-8")))
+        weak = probe_mod.weak_raises(path) or []
+        if weak:
+            brief += "\n\nThese pytest.raises calls accept any error of that type; add match=:\n"
+            brief += "\n".join(f"line {w['line']}: {w['message']}" for w in weak)
+        if brief.strip():
+            _done, payload2, error2 = ask(
+                PROBE_PROMPT.format(target=target, out=out_rel, python=python, brief=brief)
+            )
+            _add_usage(run, payload2)
+            run.info["probe"] = error2 or payload2.get("subtype") or "done"
+        else:
+            run.info["probe"] = "nothing to probe"
+    run.seconds = round(time.monotonic() - started, 1)
     if path.is_file():
         run.tests = [path]
     else:
-        run.error = "Claude Code wrote no test file: " + (done.stderr or done.stdout)[-300:]
+        tail = (done.stderr or done.stdout)[-300:] if done is not None else ""
+        run.error = "Claude Code wrote no test file: " + tail
     return run
 
 

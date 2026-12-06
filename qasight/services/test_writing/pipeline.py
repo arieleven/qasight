@@ -75,7 +75,7 @@ MAX_PROMPT_SURVIVORS = 12
 MAX_PROMPT_MISSING = 40
 DEFAULT_ROUNDS = 4
 # Steps the hunter model answers in a mix: the ones that look for what the tests miss.
-HUNT_STEPS = frozenset({"reviewer", "mutation", "attempts", "raise_bar", "judge"})
+HUNT_STEPS = frozenset({"reviewer", "probe", "mutation", "attempts", "raise_bar", "judge"})
 
 
 class PipelineError(RuntimeError):
@@ -606,6 +606,19 @@ class Pipeline:
         listed = [f"{p.test} (line {p.line}) {p.problem}" for p in problems]
         self._note(f"{len(problems)} found")
         self._ask_file(prompts.trust_fix(self.ctx, self.out_rel, self.tests or "", listed))
+        self._settle()
+
+    def step_probe(self) -> None:
+        from . import probe
+
+        text = probe.brief_text(probe.analyze(self.target.source))
+        weak = probe.weak_raises(self.out) if self.out.is_file() else None
+        listed = [f"line {w['line']}: {w['message']}" for w in weak or []]
+        if not text and not listed:
+            self._note("nothing to probe")
+            return
+        self._note(f"brief {len(text.splitlines())} lines, {len(listed)} weak raises")
+        self._ask_file(prompts.probe(self.ctx, self.out_rel, self.tests or "", text, listed))
         self._settle()
 
     def step_self_review(self) -> None:

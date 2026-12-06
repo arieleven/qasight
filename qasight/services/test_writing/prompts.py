@@ -152,6 +152,20 @@ def apply_review(ctx: Context, out_rel: str, tests: str, critique: str) -> str:
     )
 
 
+def probe(ctx: Context, out_rel: str, tests: str, brief: str, weak: Sequence[str] = ()) -> str:
+    weak_part = (
+        "\n\nThese pytest.raises calls accept any error of that type; add match= on the "
+        "message:\n" + "\n".join(weak)
+        if weak
+        else ""
+    )
+    return (
+        f"{brief}{weak_part}\n\n{RULES}\n\n{_header(ctx, out_rel)}\n\n"
+        + _code(tests, f"Current {out_rel}")
+        + f"\n\n{ANSWER_FILE}"
+    )
+
+
 def coverage(ctx: Context, out_rel: str, tests: str, missing: Sequence[str]) -> str:
     listed = "\n".join(missing)
     return (

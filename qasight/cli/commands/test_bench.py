@@ -244,6 +244,9 @@ def run(  # noqa: PLR0913 - one option per knob
     drafts: int = typer.Option(
         1, "--drafts", min=1, max=8, help="qasight: drafts merged at write."
     ),
+    probe: bool = typer.Option(
+        False, "--probe", help="qasight and claude-code: add the probe step (label +probe)."
+    ),
     out: Path = typer.Option(Path("bench-results"), "--out", help="Results folder."),
     json_out: bool = typer.Option(False, "--json", help="Machine-readable output."),
 ) -> None:
@@ -329,6 +332,7 @@ def run(  # noqa: PLR0913 - one option per knob
         pynguin=pynguin,
         coverup=coverup,
         drafts=drafts,
+        probe=probe,
         agent_model=label if solver in ("claude-code", "coverup") else "",
         mutation=not no_mutation,
         assess=not no_assess,
@@ -353,7 +357,7 @@ def run(  # noqa: PLR0913 - one option per knob
             {
                 "suite": suite.name,
                 "score_version": version,
-                "solver": f"{solver}:{label}" if label else solver,
+                "solver": (f"{solver}:{label}" if label else solver) + ("+probe" if probe else ""),
                 "level": level,
                 "tasks": len(tasks),
                 "dir": str(run_dir),

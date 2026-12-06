@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .. import engines
+from .. import engines, levels
 from ..runner import Runner
 from . import evaluate
 from .tasks import BenchTask, Suite, Workspace
@@ -57,6 +57,7 @@ class SolveOptions:
     agent_max_turns: int = 40
     coverup: str = "coverup"
     drafts: int = 1
+    probe: bool = False  # the probe step (claude-code: a second pass; qasight: a step)
     standard: bool = True
     mutation: bool = True
     assess: bool = True
@@ -82,7 +83,7 @@ def write_qasight(
         target=task.target,
         root=ws.root,
         level=opts.level,
-        steps=opts.steps,
+        steps=levels.with_probe(opts.steps) if opts.probe else opts.steps,
         force=True,
         drafts=opts.drafts,
         # The bench scores with the standard tools; skip our score inside the run.
@@ -116,6 +117,7 @@ def _engine(task: BenchTask, ws: Workspace, opts: SolveOptions) -> engines.Engin
             python=ws.python,
             model=opts.agent_model,
             max_turns=opts.agent_max_turns,
+            probe=opts.probe,
         )
     if opts.solver == "coverup":
         return engines.coverup(ws.root, task.target, exe=opts.coverup, model=opts.agent_model)
@@ -129,10 +131,11 @@ def _engine(task: BenchTask, ws: Workspace, opts: SolveOptions) -> engines.Engin
 
 
 def _label(opts: SolveOptions) -> str:
+    extra = "+probe" if opts.probe and opts.solver in ("qasight", "claude-code") else ""
     if opts.solver == "qasight":
-        return f"qasight:{opts.model_label}:{opts.level}"
+        return f"qasight:{opts.model_label}:{opts.level}{extra}"
     if opts.solver in ("claude-code", "coverup"):
-        return f"{opts.solver}:{opts.agent_model or 'default'}"
+        return f"{opts.solver}:{opts.agent_model or 'default'}{extra}"
     return opts.solver
 
 

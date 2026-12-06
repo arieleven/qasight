@@ -132,8 +132,9 @@ def test_levels_are_prefixes_of_one_order() -> None:
     )
     assert balanced[: len(quick)] == quick and maxed[: len(balanced)] == balanced
     raised = levels.LEVELS_BY_NAME["raise-bar"].steps
-    assert raised[: len(maxed)] == maxed and raised == levels.STEP_IDS
+    assert raised[: len(maxed)] == maxed and raised == levels.LEVEL_STEP_IDS
     assert raised[-1] == "raise_bar" not in maxed
+    assert "probe" in levels.STEP_IDS and "probe" not in raised
     assert levels.LEVEL_ENDS == {
         "trust": "write",
         "coverage": "review",
@@ -993,3 +994,20 @@ def test_drafts_are_asked_for_and_merged(project: Path) -> None:
     assert len(writes) == 3 and "Draft 3: take a different angle" in writes[2]
     write_step = next(s for s in result.to_dict()["steps_run"] if s["id"] == "write")
     assert "merged 3 draft(s)" in write_step["note"]
+
+
+def test_probe_step_hands_the_writer_the_brief(project: Path) -> None:
+    model = FakeModel()
+    name, steps = levels.resolve_steps("write", None)
+    with Runner(project) as runner:
+        result = Pipeline(
+            Options(
+                target="shop/cart.py", root=project, level=name, steps=levels.with_probe(steps)
+            ),
+            writer=model,
+            runner=runner,
+        ).run()
+    probes = [p for p in model.prompts if p.startswith("Probe pass")]
+    assert len(probes) == 1 and "odd values" in probes[0]
+    step = next(s for s in result.to_dict()["steps_run"] if s["id"] == "probe")
+    assert step["calls"] >= 1 and "brief" in step["note"]

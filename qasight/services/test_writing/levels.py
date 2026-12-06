@@ -60,6 +60,13 @@ STEPS: Final[tuple[Step, ...]] = (
         "Find tests with no assertion, constant assertions, new skips and swallowed errors, "
         "and fix them (calls the model only when something is found).",
     ),
+    Step(
+        "probe",
+        "Probe",
+        "Optional (--probe), in no level: read the code for the inputs writers skip (odd "
+        "values, two options at once, near-miss negatives, machine-dependent constants) and "
+        "add tests for them; pytest.raises without match= is fixed too.",
+    ),
     Step("self_review", "Self-review", "Reread the tests against the spec list and fill the gaps."),
     Step(
         "reviewer",
@@ -97,6 +104,9 @@ STEPS: Final[tuple[Step, ...]] = (
 )
 
 STEP_IDS: Final[tuple[str, ...]] = tuple(step.id for step in STEPS)
+# Steps no level includes: added on request (--probe), so the levels' curve keeps its meaning.
+OPTIONAL_STEPS: Final[frozenset[str]] = frozenset({"probe"})
+LEVEL_STEP_IDS: Final[tuple[str, ...]] = tuple(s for s in STEP_IDS if s not in OPTIONAL_STEPS)
 STEPS_BY_ID: Final[dict[str, Step]] = {step.id: step for step in STEPS}
 
 
@@ -109,7 +119,7 @@ class Level:
 
 
 def _upto(last: str) -> tuple[str, ...]:
-    return STEP_IDS[: STEP_IDS.index(last) + 1]
+    return LEVEL_STEP_IDS[: LEVEL_STEP_IDS.index(last) + 1]
 
 
 LEVELS: Final[tuple[Level, ...]] = (
@@ -136,7 +146,7 @@ LEVELS: Final[tuple[Level, ...]] = (
         "Reach 100, then raise the bar",
         "the most you can get: keeps planting harder bugs and tricky inputs until nothing "
         "slips through",
-        STEP_IDS,
+        LEVEL_STEP_IDS,
     ),
 )
 LEVEL_NAMES: Final[tuple[str, ...]] = tuple(level.name for level in LEVELS)
@@ -192,6 +202,12 @@ def describe_levels() -> list[dict[str, object]]:
         }
         for level in LEVELS
     ]
+
+
+def with_probe(steps: tuple[str, ...]) -> tuple[str, ...]:
+    """*steps* plus the probe step, in the pipeline's order."""
+    wanted = {*steps, "probe"}
+    return tuple(s for s in STEP_IDS if s in wanted)
 
 
 def describe_steps() -> list[dict[str, object]]:
