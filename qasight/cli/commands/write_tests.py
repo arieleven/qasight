@@ -319,6 +319,21 @@ def _engine_text(data: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _engines_text(data: dict[str, Any]) -> str:
+    lines = ["Test-writing engines (--engine):"]
+    for e in data["engines"]:
+        mark = "*" if e["id"] == data["selected"] else " "
+        state = "ready" if e["ready"] else f"not ready: {e['not_ready_reason']}"
+        lines.append(f" {mark} {e['id']:<12} {e['name']}: {e['tagline']} ({state})")
+    lines.append(f"Default engine: {data['selected']} ({data['selected_from']}).")
+    lines.append(f"Probe: {'on' if data['probe'] else 'off'} ({data['probe_from']}).")
+    lines.append(
+        f"Change the default with {data['env_var']}=ENGINE, {data['probe_env_var']}=1, "
+        "or in Settings > Test writing."
+    )
+    return "\n".join(lines)
+
+
 def _result_text(result: dict[str, Any]) -> str:
     lines: list[str] = []
     score = result["score"]
@@ -474,10 +489,11 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         help="Skip the whole-suite assessment (refactors, unseen bugs, FIRST, test code).",
     ),
     probe: bool = typer.Option(
-        False,
-        "--probe",
+        None,
+        "--probe/--no-probe",
         help="Add the probe step (any engine): odd values, two options at once, near-miss "
-        "negatives, machine constants, pytest.raises with match=.",
+        "negatives, machine constants, pytest.raises with match=. Default: "
+        "QASIGHT_WRITE_TESTS_PROBE, else the probe switch in Settings > Test writing, else off.",
     ),
     drafts: int = typer.Option(
         1,
@@ -489,8 +505,15 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
     engine: str = typer.Option(
         None,
         "--engine",
-        help="claude-code (default), qasight, coverup or pynguin; "
-        "QASIGHT_WRITE_TESTS_ENGINE sets the default. --quality or --steps picks qasight.",
+        help="claude-code (default), qasight, coverup or pynguin. Default: "
+        "QASIGHT_WRITE_TESTS_ENGINE, else qasight when --quality or --steps is given, else the "
+        "engine picked in Settings > Test writing, else claude-code.",
+    ),
+    list_engines: bool = typer.Option(
+        False,
+        "--engines",
+        help="List the engines, whether each can run here, and the engine and probe a run "
+        "would use (and why); no model call.",
     ),
     no_judge: bool = typer.Option(
         False,
@@ -506,10 +529,17 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
     wrong (listed as doubts); 2 bad input or no model; 3 the model failed part-way
     (what was written so far is kept and reported).
     """
+    from qasight.services.test_writing import engines as engines_mod
     from qasight.services.test_writing import levels as levels_mod
     from qasight.services.test_writing import store
 
+    probe, _probe_from = engines_mod.resolve_probe(probe)
     as_json = wants_json(json_out)
+
+    if list_engines:
+        data = engines_mod.describe()
+        typer.echo(json.dumps(data, indent=2) if as_json else _engines_text(data))
+        return
 
     if curve or import_file:
         if import_file:
@@ -569,7 +599,6 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         )
 
     from qasight.project_root import find_project_root
-    from qasight.services.test_writing import engines as engines_mod
 
     try:
         chosen_engine = engines_mod.resolve(engine, pipeline_asked=pipeline_asked)

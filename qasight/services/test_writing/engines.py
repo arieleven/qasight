@@ -34,6 +34,8 @@ from pathlib import Path
 from typing import Any, Final
 
 ENGINE_ENV: Final[str] = "QASIGHT_WRITE_TESTS_ENGINE"
+# The old product name, and where ``settings: {write_tests: {engine}}`` in qasight.yaml lands.
+ENGINE_ENVS: Final[tuple[str, ...]] = (ENGINE_ENV, "TESTO_WRITE_TESTS_ENGINE")
 DEFAULT_ENGINE: Final[str] = "claude-code"
 
 
@@ -93,20 +95,167 @@ class EngineError(ValueError):
     """Unknown engine, or one that can't run here."""
 
 
-def resolve(
-    engine: str | None, env: dict[str, str] | None = None, *, pipeline_asked: bool = False
-) -> str:
-    """``--engine`` > ``QASIGHT_WRITE_TESTS_ENGINE`` > ``claude-code``.
+PROBE_ENV: Final[str] = "QASIGHT_WRITE_TESTS_PROBE"
+PROBE_ENVS: Final[tuple[str, ...]] = (PROBE_ENV, "TESTO_WRITE_TESTS_PROBE")
+_TRUE: Final[frozenset[str]] = frozenset({"1", "true", "yes", "on"})
+_FALSE: Final[frozenset[str]] = frozenset({"0", "false", "no", "off"})
+PICKED_IN_UI: Final[str] = "the engine picked in Settings > Test writing"
 
-    *pipeline_asked* (the user passed a pipeline-only option such as ``--quality``)
-    picks ``qasight`` when neither the flag nor the variable names an engine.
+
+def _saved_settings() -> Any:
+    try:
+        from qasight.services.ai.cli_settings import settings_store
+
+        return settings_store().get()
+    except Exception:  # noqa: BLE001 - a broken settings file never stops a run
+        return None
+
+
+def resolve_source(
+    engine: str | None,
+    env: dict[str, str] | None = None,
+    *,
+    pipeline_asked: bool = False,
+    saved: str | None = None,
+) -> tuple[str, str]:
+    """``(engine, where it came from)``.
+
+    ``--engine`` > ``QASIGHT_WRITE_TESTS_ENGINE`` (or ``settings: {write_tests: {engine}}``
+    in qasight.yaml) > a pipeline-only option such as ``--quality`` (picks ``qasight``) >
+    the engine picked in the UI > ``claude-code``.
+    *saved* stands in for the UI's saved engine; ``None`` reads the settings file.
     """
     source = os.environ if env is None else env
-    fallback = "qasight" if pipeline_asked else DEFAULT_ENGINE
-    name = (engine or source.get(ENGINE_ENV) or fallback).strip().lower()
-    if name not in ENGINES_BY_ID:
-        raise EngineError(f"pick an engine: {', '.join(ENGINES_BY_ID)}")
-    return name
+    if saved is None:
+        settings = _saved_settings()
+        saved = getattr(settings, "test_writing_engine", "") if settings is not None else ""
+    env_name = next((n for n in ENGINE_ENVS if (source.get(n) or "").strip()), ENGINE_ENV)
+    for value, where in (
+        (engine, "--engine"),
+        (source.get(env_name), env_name),
+        ("qasight" if pipeline_asked else None, "a pipeline option (--quality, --steps, ...)"),
+        (saved, PICKED_IN_UI),
+    ):
+        name = (value or "").strip().lower()
+        if name:
+            if name not in ENGINES_BY_ID:
+                raise EngineError(
+                    f"pick an engine: {', '.join(ENGINES_BY_ID)} (got {name!r} from {where})"
+                )
+            return name, where
+    return DEFAULT_ENGINE, "default"
+
+
+def resolve(
+    engine: str | None,
+    env: dict[str, str] | None = None,
+    *,
+    pipeline_asked: bool = False,
+    saved: str | None = None,
+) -> str:
+    """The engine to run; see :func:`resolve_source` for the order."""
+    return resolve_source(engine, env, pipeline_asked=pipeline_asked, saved=saved)[0]
+
+
+def resolve_probe(
+    probe: bool | None, env: dict[str, str] | None = None, *, saved: bool | None = None
+) -> tuple[bool, str]:
+    """``(probe on, where it came from)``: ``--probe/--no-probe`` > ``QASIGHT_WRITE_TESTS_PROBE``
+    > the probe switch in the UI > off."""
+    if probe is not None:
+        return probe, "--probe" if probe else "--no-probe"
+    source = os.environ if env is None else env
+    for name in PROBE_ENVS:
+        value = (source.get(name) or "").strip().lower()
+        if value in _TRUE:
+            return True, name
+        if value in _FALSE:
+            return False, name
+    if saved is None:
+        settings = _saved_settings()
+        saved = (
+            bool(getattr(settings, "test_writing_probe", False)) if settings is not None else False
+        )
+    if saved:
+        return True, "the probe switch in Settings > Test writing"
+    return False, "default"
+
+
+def readiness(engine_id: str, env: dict[str, str] | None = None) -> tuple[bool, str]:
+    """``(ready, why not)`` for running *engine_id* on this machine; a quick check, no run.
+
+    The API runs it where the UI's server runs, which is the machine ``qasight
+    write-tests`` usually runs on too.
+    """
+    source = os.environ if env is None else env
+    if engine_id == "claude-code":
+        from qasight.services.ai.providers.claude_code_provider import resolve_claude_cli
+
+        if resolve_claude_cli():
+            return True, ""
+        return False, "Claude Code CLI not found (npm install -g @anthropic-ai/claude-code)"
+    if engine_id == "coverup":
+        if not shutil.which("coverup"):
+            return False, "coverup is not installed (pip install coverup)"
+        if not (source.get("ANTHROPIC_API_KEY") or source.get("OPENAI_API_KEY")):
+            return (
+                False,
+                "CoverUp calls the model API itself: set ANTHROPIC_API_KEY or OPENAI_API_KEY",
+            )
+        return True, ""
+    if engine_id == "pynguin":
+        if shutil.which("pynguin"):
+            return True, ""
+        return False, "pynguin is not installed (pip install pynguin, Python 3.10+)"
+    if engine_id == "qasight":
+        return True, ""
+    return False, f"unknown engine {engine_id!r}"
+
+
+def command_line(engine: str, probe: bool) -> str:
+    """The ``qasight write-tests`` line that runs *engine* (and the probe) explicitly."""
+    return f"qasight write-tests src/your_module.py --engine {engine}" + (
+        " --probe" if probe else ""
+    )
+
+
+def describe(settings: Any = None, env: dict[str, str] | None = None) -> dict[str, Any]:
+    """Every engine with its readiness, the engine and probe ``write-tests`` would use, and why.
+
+    *settings* is the saved AI settings (``None`` reads the settings file). Shared by
+    ``qasight write-tests --engines`` and ``GET /api/v1/ai/test-writing/engine``.
+    """
+    if settings is None:
+        settings = _saved_settings()
+    saved = (getattr(settings, "test_writing_engine", "") or "").strip().lower()
+    saved_probe = bool(getattr(settings, "test_writing_probe", False))
+    try:
+        selected, selected_from = resolve_source(None, env, saved=saved)
+    except EngineError:
+        selected, selected_from = (
+            DEFAULT_ENGINE,
+            "default (the saved or environment engine is unknown)",
+        )
+    probe, probe_from = resolve_probe(None, env, saved=saved_probe)
+    rows = []
+    for e in ENGINES:
+        ready, why = readiness(e.id, env)
+        rows.append(e.__dict__ | {"ready": ready, "not_ready_reason": why or None})
+    return {
+        "engines": rows,
+        "selected": selected,
+        "selected_from": selected_from,
+        "saved": saved or None,
+        "probe": probe,
+        "probe_from": probe_from,
+        "command": command_line(selected, probe),
+        "env_var": ENGINE_ENV,
+        "probe_env_var": PROBE_ENV,
+        # The environment (or qasight.yaml) decides, so a pick in the UI changes nothing.
+        "engine_overridden": selected_from in ENGINE_ENVS,
+        "probe_overridden": probe_from in PROBE_ENVS,
+        "yaml": f"settings:\n  write_tests: {{engine: {selected}, probe: {str(probe).lower()}}}",
+    }
 
 
 @dataclass

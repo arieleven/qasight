@@ -470,6 +470,7 @@ class Exporter:
         self._dump("/api/v1/health/ready", "health.json")
         self._dump("/api/v1/ai/config/status", "ai-config.json")
         self.export_test_writing()
+        self._dump("/api/v1/ai/test-writing/engine", "test-writing/engine.json")
         if self.demo_resources:
             self.seed_demo_resources()
         self._dump("/api/v1/resources", "resources.json")
