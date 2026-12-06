@@ -107,6 +107,71 @@ def setup_commands(setup_sh: str) -> list[str]:
     ]
 
 
+_TEST_REQUIREMENTS: Final[tuple[str, ...]] = (
+    "test_requirements.txt",
+    "test-requirements.txt",
+    "requirements_test.txt",
+    "requirements-test.txt",
+    "requirements-tests.txt",
+    "tests/requirements.txt",
+    "requirements/test.txt",
+    "requirements/tests.txt",
+    "requirements/testing.txt",
+    "requirements_dev.txt",
+    "requirements-dev.txt",
+    "dev-requirements.txt",
+)
+_TEST_EXTRAS: Final[tuple[str, ...]] = ("test", "tests", "testing")
+# Lint, release and docs tools: never needed to run a test, and slow to install.
+_NOT_FOR_TESTS: Final[frozenset[str]] = frozenset(
+    {
+        "bandit", "black", "check-manifest", "codecov", "coveralls", "flake8", "isort",
+        "mypy", "pip-tools", "pre-commit", "pyclean", "pylint", "sphinx", "tox", "twine",
+        "wheel",
+    }
+)  # fmt: skip
+_REQUIREMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(\[[^\]]*\])?\s*([<>=!~].*)?$")
+
+
+def test_requirements(root: Path) -> list[str]:
+    """Packages the project's own tests need that a frozen environment can miss.
+
+    BugsInPy's ``requirements.txt`` is a freeze of the runtime environment; test-only
+    packages (pytest-mock, python_toolbox) live in the project's test requirement files
+    and in ``tox.ini``'s ``deps``. Plain names and version specs only: ``-r``/``-e``,
+    URLs and tox factor lines (``py27: mock``) are left out.
+    """
+    lines: list[str] = []
+    for rel in _TEST_REQUIREMENTS:
+        path = root / rel
+        if path.is_file():
+            lines += read_any(path).splitlines()
+    tox = root / "tox.ini"
+    if tox.is_file():
+        in_deps = False
+        for line in read_any(tox).splitlines():
+            if re.match(r"^\s*deps\s*=", line):
+                in_deps = True
+                line = line.split("=", 1)[1]
+            elif in_deps and not (line[:1].isspace() and line.strip()):
+                in_deps = False
+            if in_deps:
+                lines.append(line)
+    found: list[str] = []
+    for raw in lines:
+        line = raw.split("#", 1)[0].strip()
+        name = re.split(r"[\[<>=!~\s]", line, maxsplit=1)[0].lower()
+        if (
+            line
+            and _REQUIREMENT.match(line)
+            and line not in found
+            and name not in _NOT_FOR_TESTS
+            and not name.startswith(("sphinx", "flake8-"))
+        ):
+            found.append(line)
+    return found
+
+
 def gold_node_ids(run_test: str) -> list[str]:
     """run_test.sh lines -> pytest node ids (unittest dotted names converted)."""
     ids = []
@@ -292,6 +357,18 @@ class BugsInPySuite:
                     )
             for command in setup_commands(setup):
                 docker_env.exec_in(name, command + " || true", workdir=root)
+            packaged = (root / "setup.py").is_file() or (root / "pyproject.toml").is_file()
+            if packaged:
+                # BugsInPy's setup.sh installs the project itself (``setup.py develop``),
+                # which pulls dependencies its freeze left out (cookiecutter needs
+                # ``future``). Only missing ones: pip keeps the pins already there.
+                docker_env.exec_in(
+                    name,
+                    "python -m pip install -q --no-build-isolation -e . >/dev/null 2>&1 "
+                    "|| python setup.py develop >/dev/null 2>&1 || true",
+                    workdir=root,
+                )
+            self._install_test_requirements(name, root, packaged=packaged)
             docker_env.exec_in(
                 name,
                 "python -c 'import pytest' 2>/dev/null || python -m pip install -q pytest; "
@@ -300,6 +377,44 @@ class BugsInPySuite:
             )
             docker_env.commit(name, tag)
         return tag
+
+    @staticmethod
+    def _install_test_requirements(name: str, root: Path, *, packaged: bool) -> None:
+        """The project's test-only packages, held to the versions already installed.
+
+        A constraints file from ``pip freeze`` keeps every pin in place, so an unpinned
+        ``pytest-mock`` resolves to a release that works with the old pytest instead of
+        upgrading it. A line that can't fit is skipped, not forced.
+        """
+        wanted = test_requirements(root)
+        if not wanted and not packaged:
+            return
+        folder = root.parent
+        constraints = folder / "constraints.txt"
+        frozen = docker_env.exec_in(name, "python -m pip freeze", workdir=root)
+        constraints.write_text(
+            "\n".join(line for line in frozen.splitlines() if "==" in line) + "\n",
+            encoding="utf-8",
+        )
+        pip = f"python -m pip install -q -c {shlex.quote(str(constraints))} "
+        if wanted:
+            (folder / "test-requirements.txt").write_text("\n".join(wanted) + "\n", "utf-8")
+            try:
+                docker_env.exec_in(
+                    name,
+                    pip + "-r " + shlex.quote(str(folder / "test-requirements.txt")),
+                    workdir=root,
+                )
+            except docker_env.DockerError:
+                for line in wanted:
+                    docker_env.exec_in(name, pip + shlex.quote(line) + " || true", workdir=root)
+        if packaged:
+            for extra in _TEST_EXTRAS:
+                docker_env.exec_in(
+                    name,
+                    pip + f"--no-build-isolation -e '.[{extra}]' >/dev/null 2>&1 || true",
+                    workdir=root,
+                )
 
     @contextmanager
     def prepare(self, task: BenchTask) -> Iterator[Workspace]:
@@ -372,7 +487,9 @@ class BugsInPySuite:
                     gold_tests=gold,
                     gold_test_ids=gold_node_ids(read_any(bug / "run_test.sh")),
                     # Same flags for every project: its addopts may need plugins we skip.
-                    pytest_args=["-o", "addopts="],
+                    # One token: pytest < 3.3 reads ``-o`` as nargs="*", so a separate
+                    # value would swallow the test paths that follow it.
+                    pytest_args=["--override-ini=addopts="],
                     image=image,
                     python_version=task.python,
                 )

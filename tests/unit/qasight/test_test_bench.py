@@ -669,3 +669,20 @@ def test_auto_mode_falls_back_to_the_side_image_on_38(tmp_path, monkeypatch):
     pynguin_docker.run(tmp_path / "p", "m.py", task_image="i", python_version="3.8.3", mode="image")
     assert calls == [("image", "pynguin==0.17.0")]
     assert pynguin_docker.run(tmp_path, "m.py", task_image="i", python_version="?").error
+
+
+def test_test_requirements_read_project_files_and_tox(tmp_path):
+    (tmp_path / "test_requirements.txt").write_text(
+        "pytest\npytest-mock  # fixtures\n-r other.txt\nflake8\nfreezegun>=0.3\n"
+    )
+    (tmp_path / "tox.ini").write_text(
+        "[tox]\nenvlist = py36\n\n[testenv]\ndeps =\n    python_toolbox\n    py27: mock\n"
+        "    -e .\ncommands = pytest\n"
+    )
+    assert bugsinpy.test_requirements(tmp_path) == [
+        "pytest",
+        "pytest-mock",
+        "freezegun>=0.3",
+        "python_toolbox",
+    ]
+    assert bugsinpy.test_requirements(tmp_path / "missing") == []
