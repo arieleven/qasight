@@ -172,6 +172,26 @@ def test_requirements(root: Path) -> list[str]:
     return found
 
 
+_PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==(\d+)\.(\d+)(?:\.(\d+))?(\S*)$")
+
+
+def pin_fallbacks(line: str) -> list[str]:
+    """Nearest stand-ins for an exact pin the index no longer serves.
+
+    Releases get yanked (BugsInPy's keras freezes ``numpy==1.19.0rc2``, gone from
+    PyPI), and a missing package fails the task for a reason that has nothing to
+    do with the bug. A pre-release, dev or post pin falls back to its own release
+    (``1.19.0``), then any pin to the newest patch of its ``major.minor`` series.
+    """
+    match = _PIN.match(line.strip())
+    if not match:
+        return []
+    name, major, minor, patch, rest = match.groups()
+    base = f"{major}.{minor}.{patch or 0}"
+    found = [f"{name}=={base}"] if rest else []
+    return [*found, f"{name}~={major}.{minor}.0"]
+
+
 def gold_node_ids(run_test: str) -> list[str]:
     """run_test.sh lines -> pytest node ids (unittest dotted names converted)."""
     ids = []
@@ -350,25 +370,18 @@ class BugsInPySuite:
                 docker_env.exec_in(name, exec_all, workdir=root)
             except docker_env.DockerError:
                 for line in lines:
+                    tries = [line, *pin_fallbacks(line)]
                     docker_env.exec_in(
                         name,
-                        "python -m pip install -q --no-deps " + shlex.quote(line) + " || true",
+                        " || ".join(
+                            "python -m pip install -q --no-deps " + shlex.quote(t) for t in tries
+                        )
+                        + " || true",
                         workdir=root,
                     )
             for command in setup_commands(setup):
                 docker_env.exec_in(name, command + " || true", workdir=root)
-            packaged = (root / "setup.py").is_file() or (root / "pyproject.toml").is_file()
-            if packaged:
-                # BugsInPy's setup.sh installs the project itself (``setup.py develop``),
-                # which pulls dependencies its freeze left out (cookiecutter needs
-                # ``future``). Only missing ones: pip keeps the pins already there.
-                docker_env.exec_in(
-                    name,
-                    "python -m pip install -q --no-build-isolation -e . >/dev/null 2>&1 "
-                    "|| python setup.py develop >/dev/null 2>&1 || true",
-                    workdir=root,
-                )
-            self._install_test_requirements(name, root, packaged=packaged)
+            self._install_missing(name, root)
             docker_env.exec_in(
                 name,
                 "python -c 'import pytest' 2>/dev/null || python -m pip install -q pytest; "
@@ -379,13 +392,18 @@ class BugsInPySuite:
         return tag
 
     @staticmethod
-    def _install_test_requirements(name: str, root: Path, *, packaged: bool) -> None:
-        """The project's test-only packages, held to the versions already installed.
+    def _install_missing(name: str, root: Path) -> None:
+        """What BugsInPy's freeze left out, never changing a version it pinned.
 
-        A constraints file from ``pip freeze`` keeps every pin in place, so an unpinned
-        ``pytest-mock`` resolves to a release that works with the old pytest instead of
-        upgrading it. A line that can't fit is skipped, not forced.
+        BugsInPy's setup.sh installs the project itself (``setup.py develop``), which
+        pulls dependencies the freeze missed (cookiecutter needs ``future``), and the
+        project's tests need test-only packages (pytest-mock, python_toolbox). Both go
+        in under a constraints file from ``pip freeze``: an unpinned ``pytest-mock``
+        resolves to a release that fits the old pytest, and a project pin that clashes
+        with the freeze (keras wants keras_applications 1.0.4, TensorFlow needs 1.0.8)
+        fails and is skipped rather than downgrading the working environment.
         """
+        packaged = (root / "setup.py").is_file() or (root / "pyproject.toml").is_file()
         wanted = test_requirements(root)
         if not wanted and not packaged:
             return
@@ -397,6 +415,9 @@ class BugsInPySuite:
             encoding="utf-8",
         )
         pip = f"python -m pip install -q -c {shlex.quote(str(constraints))} "
+        quiet = " >/dev/null 2>&1 || true"
+        if packaged:
+            docker_env.exec_in(name, pip + "--no-build-isolation -e ." + quiet, workdir=root)
         if wanted:
             (folder / "test-requirements.txt").write_text("\n".join(wanted) + "\n", "utf-8")
             try:
@@ -407,13 +428,11 @@ class BugsInPySuite:
                 )
             except docker_env.DockerError:
                 for line in wanted:
-                    docker_env.exec_in(name, pip + shlex.quote(line) + " || true", workdir=root)
+                    docker_env.exec_in(name, pip + shlex.quote(line) + quiet, workdir=root)
         if packaged:
             for extra in _TEST_EXTRAS:
                 docker_env.exec_in(
-                    name,
-                    pip + f"--no-build-isolation -e '.[{extra}]' >/dev/null 2>&1 || true",
-                    workdir=root,
+                    name, pip + f"--no-build-isolation -e '.[{extra}]'" + quiet, workdir=root
                 )
 
     @contextmanager
