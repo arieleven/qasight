@@ -98,6 +98,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/test-writing/engine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Engine */
+        get: operations["get_engine_api_v1_ai_test_writing_engine_get"];
+        /** Put Engine */
+        put: operations["put_engine_api_v1_ai_test_writing_engine_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/test-writing/level": {
         parameters: {
             query?: never;
@@ -5025,6 +5043,79 @@ export interface components {
             targets: string[];
         };
         /**
+         * WriteTestsEngineInfo
+         * @description One engine ``qasight write-tests --engine`` can run, and whether it can run here.
+         */
+        WriteTestsEngineInfo: {
+            /** Id */
+            id: string;
+            /** License */
+            license: string;
+            /** Name */
+            name: string;
+            /** Needs */
+            needs: string;
+            /** Not Ready Reason */
+            not_ready_reason: string | null;
+            /** Ready */
+            ready: boolean;
+            /** Tagline */
+            tagline: string;
+            /** Url */
+            url: string;
+            /** Uses Model */
+            uses_model: boolean;
+        };
+        /** WriteTestsEngineRequest */
+        WriteTestsEngineRequest: {
+            /** Engine */
+            engine?: ("claude-code" | "qasight" | "coverup" | "pynguin" | "hypothesis" | "default" | "") | null;
+            /** Probe */
+            probe?: boolean | null;
+        };
+        /**
+         * WriteTestsEngineResponse
+         * @description The engines, the one ``qasight write-tests`` runs with no ``--engine``, and the probe switch.
+         *
+         *     ``selected_from`` says why: ``--engine``'s environment variable, the UI, or the default.
+         *     ``command`` is the CLI line the picked settings stand for.
+         */
+        WriteTestsEngineResponse: {
+            /** Command */
+            command: string;
+            /**
+             * Engine Overridden
+             * @default false
+             */
+            engine_overridden: boolean;
+            /** Engines */
+            engines: components["schemas"]["WriteTestsEngineInfo"][];
+            /** Env Var */
+            env_var: string;
+            /** Probe */
+            probe: boolean;
+            /** Probe Env Var */
+            probe_env_var: string;
+            /** Probe From */
+            probe_from: string;
+            /**
+             * Probe Overridden
+             * @default false
+             */
+            probe_overridden: boolean;
+            /** Saved */
+            saved: string | null;
+            /** Selected */
+            selected: string;
+            /** Selected From */
+            selected_from: string;
+            /**
+             * Yaml
+             * @default
+             */
+            yaml: string;
+        };
+        /**
          * WriteTestsFit
          * @description ``quality = 100 - (100 - baseline) * (1 + tokens / scale) ** -power``.
          */
@@ -5254,6 +5345,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WriteTestsCurveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_engine_api_v1_ai_test_writing_engine_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteTestsEngineResponse"];
+                };
+            };
+        };
+    };
+    put_engine_api_v1_ai_test_writing_engine_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteTestsEngineRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteTestsEngineResponse"];
                 };
             };
             /** @description Validation Error */

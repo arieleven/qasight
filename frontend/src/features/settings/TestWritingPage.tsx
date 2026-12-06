@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient, type WriteTestsCurve } from "../../lib/api-client";
 import { Card, EmptyState, PageHeader, Spinner } from "../../components/ui";
 import { DemoExampleNote, useIsDemoExample } from "../../components/DemoExampleNote";
+import { ENGINE_QUERY_KEY, EnginePicker } from "./EnginePicker";
 import { SettingsTabs } from "./SettingsTabs";
 
 type Level = WriteTestsCurve["levels"][number];
@@ -618,6 +619,8 @@ export function TestWritingPage() {
       apiClient.setWriteTestsLevel(level, target || undefined, model),
     onSuccess: (data) => queryClient.setQueryData(["test-writing-curve", target], data)
   });
+  const engines = useQuery({ queryKey: ENGINE_QUERY_KEY, queryFn: () => apiClient.getWriteTestsEngines() });
+  const defaultEngine = Array.isArray(engines.data?.engines) ? engines.data?.selected : undefined;
   const data = query.data;
   const allSeries = useMemo(() => (data ? seriesOf(data) : []), [data]);
   const canOverall = defaultMetric(allSeries) === "overall";
@@ -653,7 +656,7 @@ export function TestWritingPage() {
     <div>
       <PageHeader
         title="Settings"
-        subtitle="Test writing: how much effort qasight write-tests spends on a file, and the quality it buys."
+        subtitle="Test writing: which engine qasight write-tests runs, how much effort it spends on a file, and the quality it buys."
         documentTitle="Test writing"
       />
       <SettingsTabs />
@@ -667,6 +670,7 @@ export function TestWritingPage() {
           {isExample ? (
             <DemoExampleNote what="The demo has no model, so these runs are made up. Run qasight write-tests on your own code to fill the curve with real ones." />
           ) : null}
+          <EnginePicker />
           <Card
             title={axis === "cost" ? "Quality against cost" : "Tokens against quality"}
             actions={
@@ -839,6 +843,12 @@ export function TestWritingPage() {
                     </button>
                   ))}
                 </div>
+                {defaultEngine && defaultEngine !== "qasight" ? (
+                  <p className="text-xs text-ink-400">
+                    Levels are steps of the QASight pipeline engine. Your default engine is {defaultEngine}, so a plain run
+                    doesn't use them; <code>--quality</code> (as below) runs the pipeline.
+                  </p>
+                ) : null}
                 {measured ? (
                   <p className="text-sm text-ink-200">
                     Median {metric === "overall" ? "overall score" : "bugs caught"} <strong className="text-white">{measured.quality}</strong> for{" "}

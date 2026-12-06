@@ -10015,6 +10015,186 @@
         "title": "WriteTestsCurveResponse",
         "type": "object"
       },
+      "WriteTestsEngineInfo": {
+        "description": "One engine ``qasight write-tests --engine`` can run, and whether it can run here.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needs": {
+            "title": "Needs",
+            "type": "string"
+          },
+          "not_ready_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Ready Reason"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "tagline": {
+            "title": "Tagline",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "uses_model": {
+            "title": "Uses Model",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "tagline",
+          "needs",
+          "uses_model",
+          "license",
+          "url",
+          "ready",
+          "not_ready_reason"
+        ],
+        "title": "WriteTestsEngineInfo",
+        "type": "object"
+      },
+      "WriteTestsEngineRequest": {
+        "properties": {
+          "engine": {
+            "anyOf": [
+              {
+                "enum": [
+                  "claude-code",
+                  "qasight",
+                  "coverup",
+                  "pynguin",
+                  "hypothesis",
+                  "default",
+                  ""
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine"
+          },
+          "probe": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probe"
+          }
+        },
+        "title": "WriteTestsEngineRequest",
+        "type": "object"
+      },
+      "WriteTestsEngineResponse": {
+        "description": "The engines, the one ``qasight write-tests`` runs with no ``--engine``, and the probe switch.\n\n``selected_from`` says why: ``--engine``'s environment variable, the UI, or the default.\n``command`` is the CLI line the picked settings stand for.",
+        "properties": {
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "engine_overridden": {
+            "default": false,
+            "title": "Engine Overridden",
+            "type": "boolean"
+          },
+          "engines": {
+            "items": {
+              "$ref": "#/components/schemas/WriteTestsEngineInfo"
+            },
+            "title": "Engines",
+            "type": "array"
+          },
+          "env_var": {
+            "title": "Env Var",
+            "type": "string"
+          },
+          "probe": {
+            "title": "Probe",
+            "type": "boolean"
+          },
+          "probe_env_var": {
+            "title": "Probe Env Var",
+            "type": "string"
+          },
+          "probe_from": {
+            "title": "Probe From",
+            "type": "string"
+          },
+          "probe_overridden": {
+            "default": false,
+            "title": "Probe Overridden",
+            "type": "boolean"
+          },
+          "saved": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved"
+          },
+          "selected": {
+            "title": "Selected",
+            "type": "string"
+          },
+          "selected_from": {
+            "title": "Selected From",
+            "type": "string"
+          },
+          "yaml": {
+            "default": "",
+            "title": "Yaml",
+            "type": "string"
+          }
+        },
+        "required": [
+          "engines",
+          "selected",
+          "selected_from",
+          "saved",
+          "probe",
+          "probe_from",
+          "command",
+          "env_var",
+          "probe_env_var",
+          "engine_overridden",
+          "probe_overridden",
+          "yaml"
+        ],
+        "title": "WriteTestsEngineResponse",
+        "type": "object"
+      },
       "WriteTestsFit": {
         "description": "``quality = 100 - (100 - baseline) * (1 + tokens / scale) ** -power``.",
         "properties": {
@@ -10487,6 +10667,66 @@
           }
         },
         "summary": "Get Curve",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/test-writing/engine": {
+      "get": {
+        "operationId": "get_engine_api_v1_ai_test_writing_engine_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteTestsEngineResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Engine",
+        "tags": [
+          "ai"
+        ]
+      },
+      "put": {
+        "operationId": "put_engine_api_v1_ai_test_writing_engine_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WriteTestsEngineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteTestsEngineResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Engine",
         "tags": [
           "ai"
         ]

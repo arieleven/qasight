@@ -6,6 +6,11 @@
 with the other AI settings, where ``qasight write-tests`` reads them when no
 ``--quality`` or ``--model`` is given. It sits under ``/api/v1/ai/`` so, like
 the other AI settings, only an admin can change it.
+
+``GET /api/v1/ai/test-writing/engine`` lists the engines (``--engine``) with a
+quick check of whether each can run on this machine, and ``PUT`` saves the engine
+and the probe switch (``--probe``) that ``qasight write-tests`` uses when neither
+a flag nor ``QASIGHT_WRITE_TESTS_ENGINE`` / ``QASIGHT_WRITE_TESTS_PROBE`` says.
 """
 
 from __future__ import annotations
@@ -15,7 +20,12 @@ from fastapi import APIRouter, Depends, Query
 from qasight.services.ai.integration_settings import InMemoryAiSettingsStore
 from qasight.services.test_writing.levels import canonical
 from qasight_api.dependencies import get_ai_settings_store
-from qasight_api.models import WriteTestsCurveResponse, WriteTestsLevelRequest
+from qasight_api.models import (
+    WriteTestsCurveResponse,
+    WriteTestsEngineRequest,
+    WriteTestsEngineResponse,
+    WriteTestsLevelRequest,
+)
 
 router = APIRouter(prefix="/api/v1/ai/test-writing", tags=["ai"])
 
@@ -57,3 +67,32 @@ def put_level(
         changes["test_writing_model"] = "" if body.model == "default" else body.model.strip()
     store.update(**changes)
     return _curve(target, model, store)
+
+
+def _engines(store: InMemoryAiSettingsStore) -> WriteTestsEngineResponse:
+    from qasight.services.test_writing import engines
+
+    data = engines.describe(store.get())
+    return WriteTestsEngineResponse.model_validate(data)
+
+
+@router.get("/engine", response_model=WriteTestsEngineResponse)
+def get_engine(
+    store: InMemoryAiSettingsStore = Depends(get_ai_settings_store),
+) -> WriteTestsEngineResponse:
+    return _engines(store)
+
+
+@router.put("/engine", response_model=WriteTestsEngineResponse)
+def put_engine(
+    body: WriteTestsEngineRequest,
+    store: InMemoryAiSettingsStore = Depends(get_ai_settings_store),
+) -> WriteTestsEngineResponse:
+    changes: dict[str, str | bool] = {}
+    if body.engine is not None:
+        changes["test_writing_engine"] = "" if body.engine == "default" else body.engine
+    if body.probe is not None:
+        changes["test_writing_probe"] = body.probe
+    if changes:
+        store.update(**changes)
+    return _engines(store)

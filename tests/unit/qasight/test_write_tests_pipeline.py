@@ -542,6 +542,57 @@ def test_api_curve_and_level(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         reset_engine_cache()
 
 
+def test_api_engine_pick(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from qasight.services.ai.integration_settings import InMemoryAiSettingsStore
+    from qasight_api.main import create_app
+    from qasight_api.routes import test_writing as test_writing_routes
+
+    monkeypatch.setenv("TESTO_API_TOKEN", "tok")
+    for name in (
+        "TESTO_AUTH",
+        "TESTO_PROTECT_READS",
+        "QASIGHT_WRITE_TESTS_ENGINE",
+        "QASIGHT_WRITE_TESTS_PROBE",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    app = create_app()
+    settings = InMemoryAiSettingsStore()
+    app.dependency_overrides[test_writing_routes.get_ai_settings_store] = lambda: settings
+    client = TestClient(app)
+    auth = {"Authorization": "Bearer tok"}
+
+    body = client.get("/api/v1/ai/test-writing/engine").json()
+    assert body["selected"] == "claude-code" and body["selected_from"] == "default"
+    assert {e["id"] for e in body["engines"]} == {
+        "claude-code",
+        "qasight",
+        "coverup",
+        "pynguin",
+        "hypothesis",
+    }
+    url = "/api/v1/ai/test-writing/engine"
+    assert client.put(url, json={"engine": "qasight"}).status_code == 401
+
+    resp = client.put(url, json={"engine": "qasight", "probe": True}, headers=auth)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["selected"] == "qasight" and resp.json()["probe"] is True
+    assert settings.get().test_writing_engine == "qasight" and settings.get().test_writing_probe
+    assert resp.json()["command"].endswith("--engine qasight --probe")
+
+    # Probe alone leaves the engine; "default" clears it.
+    client.put(url, json={"probe": False}, headers=auth)
+    assert settings.get().test_writing_engine == "qasight" and not settings.get().test_writing_probe
+    resp = client.put(url, json={"engine": "default"}, headers=auth)
+    assert resp.json()["selected"] == "claude-code" and resp.json()["saved"] is None
+    assert client.put(url, json={"engine": "nope"}, headers=auth).status_code == 422
+
+    monkeypatch.setenv("QASIGHT_WRITE_TESTS_ENGINE", "pynguin")
+    body = client.get(url).json()
+    assert body["selected"] == "pynguin" and body["selected_from"] == "QASIGHT_WRITE_TESTS_ENGINE"
+
+
 def test_a_failed_optional_step_is_skipped(project: Path) -> None:
     from qasight.services.ai.provider_base import AiProviderError
 
@@ -893,12 +944,112 @@ def test_cli_assess_scores_without_a_model(project: Path, monkeypatch: pytest.Mo
 def test_engine_resolve_order() -> None:
     from qasight.services.test_writing import engines
 
-    assert engines.resolve(None, {}) == "claude-code"
-    assert engines.resolve(None, {}, pipeline_asked=True) == "qasight"
-    assert engines.resolve(None, {engines.ENGINE_ENV: "Pynguin"}) == "pynguin"
-    assert engines.resolve("coverup", {engines.ENGINE_ENV: "pynguin"}) == "coverup"
+    assert engines.resolve(None, {}, saved="") == "claude-code"
+    assert engines.resolve(None, {}, pipeline_asked=True, saved="") == "qasight"
+    assert engines.resolve(None, {engines.ENGINE_ENV: "Pynguin"}, saved="") == "pynguin"
+    assert engines.resolve("coverup", {engines.ENGINE_ENV: "pynguin"}, saved="") == "coverup"
     with pytest.raises(engines.EngineError):
-        engines.resolve("nope", {})
+        engines.resolve("nope", {}, saved="")
+
+
+def test_engine_picked_in_the_ui_comes_after_flags_and_env() -> None:
+    from qasight.services.test_writing import engines
+
+    assert engines.resolve_source(None, {}, saved="pynguin") == ("pynguin", engines.PICKED_IN_UI)
+    # The flag, the variable and a pipeline-only option all beat the saved pick.
+    assert engines.resolve("coverup", {}, saved="pynguin") == "coverup"
+    assert engines.resolve(None, {engines.ENGINE_ENV: "qasight"}, saved="pynguin") == "qasight"
+    assert engines.resolve(None, {}, pipeline_asked=True, saved="pynguin") == "qasight"
+    with pytest.raises(engines.EngineError, match="Settings > Test writing"):
+        engines.resolve(None, {}, saved="gone")
+
+
+def test_probe_resolve_order() -> None:
+    from qasight.services.test_writing import engines
+
+    assert engines.resolve_probe(None, {}, saved=False) == (False, "default")
+    assert engines.resolve_probe(None, {}, saved=True)[0] is True
+    assert engines.resolve_probe(None, {engines.PROBE_ENV: "0"}, saved=True) == (
+        False,
+        engines.PROBE_ENV,
+    )
+    assert engines.resolve_probe(None, {engines.PROBE_ENV: "yes"}, saved=False)[0] is True
+    assert engines.resolve_probe(False, {engines.PROBE_ENV: "1"}, saved=True) == (
+        False,
+        "--no-probe",
+    )
+    assert engines.resolve_probe(True, {}, saved=False) == (True, "--probe")
+
+
+def test_describe_engines(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qasight.services.ai.integration_settings import AiIntegrationSettings
+    from qasight.services.test_writing import engines
+
+    monkeypatch.setattr(engines.shutil, "which", lambda name: None)
+    monkeypatch.setenv("TESTO_CLAUDE_CLI", "/nowhere/claude")
+    settings = AiIntegrationSettings(test_writing_engine="qasight", test_writing_probe=True)
+    data = engines.describe(settings, env={})
+    assert [e["id"] for e in data["engines"]] == [
+        "claude-code",
+        "qasight",
+        "coverup",
+        "pynguin",
+        "hypothesis",
+    ]
+    by_id = {e["id"]: e for e in data["engines"]}
+    assert by_id["qasight"]["ready"] and not by_id["coverup"]["ready"]
+    assert "coverup" in by_id["coverup"]["not_ready_reason"]
+    assert data["selected"] == "qasight" and data["selected_from"] == engines.PICKED_IN_UI
+    assert data["probe"] is True
+    assert data["command"] == "qasight write-tests src/your_module.py --engine qasight --probe"
+    # The environment wins over the UI, and the page says so.
+    env_data = engines.describe(settings, env={engines.ENGINE_ENV: "pynguin"})
+    assert env_data["selected"] == "pynguin" and env_data["selected_from"] == engines.ENGINE_ENV
+    assert env_data["saved"] == "qasight" and env_data["engine_overridden"] is True
+    # qasight.yaml's settings: {write_tests: {engine, probe}} land in the old TESTO_ names.
+    yaml_data = engines.describe(
+        settings, env={"TESTO_WRITE_TESTS_ENGINE": "coverup", "TESTO_WRITE_TESTS_PROBE": "0"}
+    )
+    assert yaml_data["selected"] == "coverup" and yaml_data["probe"] is False
+    assert "write_tests: {engine: coverup, probe: false}" in yaml_data["yaml"]
+
+
+def test_cli_uses_the_engine_and_probe_picked_in_the_ui(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qasight.cli.app import app
+    from qasight.cli.commands import write_tests as cmd
+    from qasight.services.ai.integration_settings import (
+        AiIntegrationSettings,
+        FileBackedAiSettingsStore,
+    )
+
+    settings_path = project / "ai-settings.json"
+    FileBackedAiSettingsStore(settings_path).update(
+        **AiIntegrationSettings(test_writing_engine="pynguin", test_writing_probe=True).__dict__
+    )
+    monkeypatch.setenv("TESTO_AI_SETTINGS_PATH", str(settings_path))
+    for name in ("QASIGHT_WRITE_TESTS_ENGINE", "QASIGHT_WRITE_TESTS_PROBE", "TESTO_AI_PROVIDER"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(project)
+    seen: dict[str, object] = {}
+
+    def fake_run(engine: str, target: str, **kwargs: object) -> dict[str, object]:
+        seen.update(kwargs, engine=engine)
+        return {"engine": engine, "tests_files": [], "written": []}
+
+    monkeypatch.setattr(cmd, "_run_engine", fake_run)
+    runner = CliRunner()
+    result = runner.invoke(app, ["write-tests", "shop/cart.py", "--json"])
+    assert result.exit_code == 0, result.output
+    assert seen["engine"] == "pynguin" and seen["probe"] is True
+    result = runner.invoke(app, ["write-tests", "shop/cart.py", "--no-probe", "--json"])
+    assert seen["probe"] is False
+
+    listed = runner.invoke(app, ["write-tests", "--engines", "--json"])
+    assert listed.exit_code == 0, listed.output
+    data = json.loads(listed.output[listed.output.index("{") :])
+    assert data["selected"] == "pynguin" and data["probe"] is True
 
 
 def test_coverup_never_runs_without_its_own_key(

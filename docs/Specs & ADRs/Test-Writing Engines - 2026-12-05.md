@@ -52,6 +52,14 @@ Close published work: arXiv 2606.08588 (BugsInPy tests with the bug diff given, 
 
 `probe.py` builds the brief from the code with `ast` and no model: options and required inputs with odd values, pairs of options read together in one condition or expression first (then the rest, two options at a time; all-pairs rows that change many at once were rejected because one rejected value hides the pair), matched literals, machine constants, raised errors; ruff's PT011/PT012/PT017 (every exception type needs `match=`) flag weak raises. `--probe` adds it to any engine. It was shaped on the tune bugs only; the held-out `black` bugs decide whether it works.
 
+## Engine picker (2026-12-06)
+
+**Settings → Test writing** now opens with an **Engine** card: the four engines with what each needs, a quick "ready on this machine" check (`engines.readiness`: the Claude Code CLI on the path; `coverup` installed and its own key set; `pynguin` installed), and a **probe pass** switch. The pick is saved with the AI settings (`test_writing_engine`, `test_writing_probe`) that the CLI reads too, so the UI never holds a setting the CLI can't express. The card shows the matching `--engine ... --probe` line and the `qasight.yaml` block, and warns when the environment overrides the pick.
+
+- Order for the engine: `--engine` > `QASIGHT_WRITE_TESTS_ENGINE` (or `settings: {write_tests: {engine}}` in `qasight.yaml`) > a pipeline-only option (`qasight`) > the UI pick > `claude-code`. A saved pick never overrides `--quality`, so existing pipeline commands keep their meaning.
+- Order for the probe: `--probe` / `--no-probe` > `QASIGHT_WRITE_TESTS_PROBE` (or `settings: {write_tests: {probe}}`) > the UI switch > off. `qasight test-bench --probe` ignores the saved switch, so a benchmark is always explicit.
+- `qasight write-tests --engines` prints the same list, choice and reason (JSON for agents); `GET`/`PUT /api/v1/ai/test-writing/engine` serve the UI (admin-only writes, like other AI settings). Both go through `engines.describe()`.
+
 ## Hypothesis engine and property pass (2026-12-06)
 
 The missed-bug study's triggers (an odd value, two options at once) are what property-based testing searches for, and Hypothesis (MPL-2.0) is the free standard for it in Python, so it joins as an engine instead of QASight growing its own input generator.
@@ -65,5 +73,4 @@ The missed-bug study's triggers (an odd value, two options at once) are what pro
 ## Next
 
 - Run the engines on the checked BugsInPy tune bugs (on the Mac, after asking: model runs share the plan's usage limit). Next comparison: `hypothesis` and `claude-code --properties` against plain Claude Code on the tune split.
-- A Settings → Test writing engine picker, like Code quality's tool toggles.
 - More engines worth adding once they run without a paid key: open SWT-bench agents (ReProAgent and others).
