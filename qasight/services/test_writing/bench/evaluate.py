@@ -24,6 +24,11 @@ from .. import standard
 from ..runner import FAILING, PASSING, Runner
 from .tasks import Workspace
 
+# A strict xfail is a test that the call raises (Pynguin writes every expected exception
+# that way): green on fixed when it raises, and an xpass (a failure) on buggy when it no
+# longer does. So fault detection counts it as green, like a passing test.
+GREEN: frozenset[str] = PASSING | {"xfailed"}
+
 
 @dataclass
 class FaultResult:
@@ -46,11 +51,11 @@ def fault_detection(
     """Defects4J protocol: stable on fixed, then run those tests on buggy."""
     workspace.use("fixed")
     runner.volatile.update(workspace.fixed_files)
-    steady = standard.stability(runner, tests, stable_runs)
+    steady = standard.stability(runner, tests, stable_runs, green=GREEN)
     stable = {n for n in steady.stable if not n.startswith("<collect>")}
     first = runner.run(tests)
     failing_fixed = sorted(
-        o.nodeid for o in first.outcomes if o.status not in PASSING and o.nodeid not in steady.flaky
+        o.nodeid for o in first.outcomes if o.status not in GREEN and o.nodeid not in steady.flaky
     )
     if not stable:
         note = (

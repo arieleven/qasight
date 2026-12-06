@@ -15,8 +15,9 @@ Solvers:
     the plan login, and needs Python 3.10+ like the project.
 ``pynguin``
     Pynguin (se2p/pynguin), the standard search-based test generator for
-    Python: the no-model baseline every LLM result should beat. It needs
-    Python 3.10+ and imports the module, so it runs where the code runs.
+    Python: the no-model baseline every LLM result should beat. It imports
+    the module, so it runs where the code runs: on a Docker task, inside the
+    task's image or a Python 3.10 side image (:mod:`.pynguin_docker`).
 ``hypothesis``
     Hypothesis' ghostwriter (MPL-2.0): property tests with no model. With
     ``claude-code``, ``properties`` adds a pass where Claude writes the
@@ -58,6 +59,7 @@ class SolveOptions:
     model_label: str = ""
     pynguin: str = "pynguin"
     pynguin_seconds: int = 60
+    pynguin_mode: str = "auto"  # Docker tasks: auto, image (task's own) or side (Python 3.10)
     agent_model: str = ""  # claude-code / coverup model ("" = the tool's default)
     agent_max_turns: int = 40
     coverup: str = "coverup"
@@ -137,6 +139,18 @@ def _engine(task: BenchTask, ws: Workspace, opts: SolveOptions) -> engines.Engin
         )
     if opts.solver == "coverup":
         return engines.coverup(ws.root, task.target, exe=opts.coverup, model=opts.agent_model)
+    if ws.image:
+        # In the task's image (or a 3.10 side image), so the project's Python fits Pynguin.
+        from . import pynguin_docker
+
+        return pynguin_docker.run(
+            ws.root,
+            task.target,
+            task_image=ws.image,
+            python_version=ws.python_version or task.python,
+            seconds=opts.pynguin_seconds,
+            mode=opts.pynguin_mode,
+        )
     return engines.pynguin(
         ws.root,
         task.target,
@@ -251,6 +265,8 @@ def run_task(
                 score.error = str(info["error"])
             if info.get("not_applicable"):
                 score.meta["not_applicable"] = True
+            # Where Pynguin ran (mode, its Python, release), so a row says how fair the try was.
+            score.meta.update({k: v for k, v in info.items() if k.startswith("pynguin_")})
             if not tests:
                 score.error = score.error or "no tests were written"
                 return score

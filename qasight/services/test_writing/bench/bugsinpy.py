@@ -350,4 +350,6 @@ class BugsInPySuite:
                     gold_test_ids=gold_node_ids(read_any(bug / "run_test.sh")),
                     # Same flags for every project: its addopts may need plugins we skip.
                     pytest_args=["-o", "addopts="],
+                    image=image,
+                    python_version=task.python,
                 )

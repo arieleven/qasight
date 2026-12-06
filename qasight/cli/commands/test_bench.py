@@ -240,6 +240,14 @@ def run(  # noqa: PLR0913 - one option per knob
     no_mutation: bool = typer.Option(False, "--no-mutation", help="Skip mutmut (faster)."),
     no_assess: bool = typer.Option(False, "--no-assess", help="Skip our own overall score."),
     pynguin: str = typer.Option("pynguin", "--pynguin", help="Pynguin executable."),
+    pynguin_mode: str = typer.Option(
+        "auto",
+        "--pynguin-mode",
+        help="Docker tasks: auto, image (the task's own Python) or side (a Python 3.10 image).",
+    ),
+    pynguin_seconds: int = typer.Option(
+        60, "--pynguin-seconds", min=5, help="Pynguin's search time per task."
+    ),
     coverup: str = typer.Option("coverup", "--coverup", help="CoverUp executable."),
     drafts: int = typer.Option(
         1, "--drafts", min=1, max=8, help="qasight: drafts merged at write."
@@ -269,6 +277,8 @@ def run(  # noqa: PLR0913 - one option per knob
     as_json = wants_json(json_out)
     if solver not in SOLVERS:
         raise _fail(f"pick a solver: {', '.join(SOLVERS)}", as_json)
+    if pynguin_mode not in ("auto", "image", "side"):
+        raise _fail("--pynguin-mode must be auto, image or side", as_json)
     if properties and solver != "claude-code":
         raise _fail("--properties works with --solver claude-code", as_json)
     suite = _suite(suite_name)
@@ -338,6 +348,8 @@ def run(  # noqa: PLR0913 - one option per knob
         providers=providers,
         model_label=label,
         pynguin=pynguin,
+        pynguin_mode=pynguin_mode,
+        pynguin_seconds=pynguin_seconds,
         coverup=coverup,
         drafts=drafts,
         probe=probe,

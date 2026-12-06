@@ -580,7 +580,7 @@ def pynguin(
             run.info["not_applicable"] = True
             return run
     out_dir = root.parent / f"pynguin-out-{Path(target).stem}"
-    module = target.removesuffix(".py").replace("/", ".")
+    module = target.removesuffix(".py").replace("/", ".").removesuffix(".__init__")
     env = dict(os.environ, PYNGUIN_DANGER_AWARE="1", PYTHONPATH=str(root))
     started = time.monotonic()
     try:

@@ -220,6 +220,21 @@ def test_weak_tests_do_not_detect_the_fault(shop_task):
     assert found.failing_on_fixed == ["tests/test_weak.py::test_fails_on_fixed"]
 
 
+def test_a_strict_xfail_counts_as_green_and_detects(shop_task):
+    """Pynguin writes expected exceptions as strict xfails: an xpass on buggy is a catch."""
+    suite, task = shop_task
+    with suite.prepare(task) as ws, ws.runner() as runner:
+        xfail = ws.root / "tests" / "test_xfail.py"
+        xfail.write_text(
+            "import pytest\nfrom shop.tax import is_exempt\n\n"
+            "@pytest.mark.xfail(strict=True)\n"
+            "def test_raises_on_fixed():\n    assert not is_exempt('NY', 'clothing', 11_000)\n"
+        )
+        found = fault_detection(ws, runner, [xfail], stable_runs=2)
+    assert found.stable_tests == 1 and not found.failing_on_fixed
+    assert found.detected and found.detecting == ["tests/test_xfail.py::test_raises_on_fixed"]
+
+
 # --- report -------------------------------------------------------------------
 
 
@@ -497,3 +512,112 @@ def test_report_counts_mutation_tasks_and_not_applicable():
     text = report.text({"solvers": [found], "pairs": []}, title="t")
     assert "mutmut 80.0 on 1 of 3 tasks" in text and "1 not applicable" in text
     assert "broke" not in text
+
+
+# --- Pynguin inside a Docker task -----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("python", "mode", "expected"),
+    [
+        ((3, 6), "auto", ("side", "pynguin")),
+        ((3, 7), "auto", ("side", "pynguin")),
+        ((3, 8), "auto", ("image", "pynguin==0.17.0")),
+        ((3, 9), "auto", ("image", "pynguin==0.17.0")),
+        ((3, 10), "auto", ("image", "pynguin")),
+        ((3, 8), "side", ("side", "pynguin")),
+    ],
+)
+def test_pynguin_plan_follows_each_release_python_range(python, mode, expected):
+    from qasight.services.test_writing.bench import pynguin_docker
+
+    assert pynguin_docker.plan(python, mode) == expected
+
+
+def test_pynguin_plan_refuses_image_mode_below_38():
+    from qasight.services.test_writing.bench import pynguin_docker
+
+    with pytest.raises(ValueError, match="no Pynguin release runs on Python 3.7"):
+        pynguin_docker.plan((3, 7), "image")
+    with pytest.raises(ValueError, match="mode must be one of"):
+        pynguin_docker.plan((3, 10), "nope")
+
+
+def test_pynguin_command_names_the_time_limit_per_release(tmp_path):
+    from qasight.services.test_writing.bench import pynguin_docker as pd
+
+    old = pd.command(pd.LEGACY_SPEC, root=tmp_path, module="a.b", out_dir=tmp_path, seconds=9)
+    new = pd.command(pd.LATEST_SPEC, root=tmp_path, module="a.b", out_dir=tmp_path, seconds=9)
+    assert old[-2:] == ["--budget", "9"] and "--maximum-mutation-time" not in old
+    assert new[-4:] == ["--maximum-search-time", "9", "--maximum-mutation-time", "18"]
+    assert "--module-name" in old and "a.b" in old
+    assert pd.module_name("tqdm/contrib/__init__.py") == "tqdm.contrib"
+    assert pd.module_name("thefuck/rules/pip.py") == "thefuck.rules.pip"
+
+
+def test_pynguin_output_skips_the_failing_file(tmp_path):
+    from qasight.services.test_writing.bench import pynguin_docker
+
+    (tmp_path / "test_pkg_mod_failing.py").write_text("")
+    (tmp_path / "test_pkg_mod.py").write_text("")
+    assert pynguin_docker.pick_output(tmp_path, "pkg.mod") == tmp_path / "test_pkg_mod.py"
+    (tmp_path / "test_pkg_mod.py").unlink()
+    assert pynguin_docker.pick_output(tmp_path, "pkg.mod") is None
+
+
+def test_frozen_names_drops_pins_and_the_scorer_tools():
+    from qasight.services.test_writing.bench import pynguin_docker
+
+    freeze = (
+        "colorama==0.4.1\n-e git+https://x#egg=thefuck\npytest==3.10\nsix>=1.0\nfoo @ file:///x\n"
+    )
+    assert pynguin_docker.frozen_names(freeze) == ["colorama", "six"]
+
+
+def test_docker_task_runs_pynguin_through_its_image(tmp_path, monkeypatch):
+    from qasight.services.test_writing.bench import pynguin_docker, solve
+    from qasight.services.test_writing.bench.tasks import BenchTask, Workspace
+
+    seen = {}
+
+    def fake_run(root, target, **kw):
+        seen.update(kw, target=target)
+        return solve.engines.EngineRun("pynguin", model="none")
+
+    monkeypatch.setattr(pynguin_docker, "run", fake_run)
+    task = BenchTask(suite="s", id="t-1", group="t", target="t/m.py", python="3.7.0")
+    ws = Workspace(
+        root=tmp_path, target=tmp_path / "t/m.py", python="python", buggy_files={},
+        fixed_files={}, gold_tests={}, image="qasight-bench/s:t-1", python_version="3.7.0",
+    )  # fmt: skip
+    solve._engine(task, ws, solve.SolveOptions(solver="pynguin", pynguin_mode="side"))
+    assert seen["task_image"] == "qasight-bench/s:t-1" and seen["mode"] == "side"
+    assert seen["python_version"] == "3.7.0" and seen["target"] == "t/m.py"
+
+
+def test_auto_mode_falls_back_to_the_side_image_on_38(tmp_path, monkeypatch):
+    from qasight.services.test_writing import engines
+    from qasight.services.test_writing.bench import pynguin_docker
+
+    calls = []
+
+    def fake_attempt(root, target, *, chosen, spec, **_kw):
+        calls.append((chosen, spec))
+        ran = engines.EngineRun(
+            "pynguin", model="none", seconds=10.0, info={"pynguin_mode": chosen}
+        )
+        if chosen == "image":
+            ran.error = "Pynguin wrote no tests: crash"
+        else:
+            ran.tests = [tmp_path / "t.py"]
+        return ran
+
+    monkeypatch.setattr(pynguin_docker, "_attempt", fake_attempt)
+    ran = pynguin_docker.run(tmp_path / "p", "m.py", task_image="i", python_version="3.8.3")
+    assert calls == [("image", "pynguin==0.17.0"), ("side", "pynguin")]
+    assert ran.tests and ran.seconds == 20.0
+    assert ran.info["pynguin_first_try"]["error"] == "Pynguin wrote no tests: crash"
+    calls.clear()
+    pynguin_docker.run(tmp_path / "p", "m.py", task_image="i", python_version="3.8.3", mode="image")
+    assert calls == [("image", "pynguin==0.17.0")]
+    assert pynguin_docker.run(tmp_path, "m.py", task_image="i", python_version="?").error

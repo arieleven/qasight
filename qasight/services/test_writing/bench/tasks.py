@@ -49,6 +49,8 @@ class Workspace:
     gold_test_ids: list[str] = field(default_factory=list)  # pytest node ids, when known
     notes: list[str] = field(default_factory=list)
     pytest_args: list[str] = field(default_factory=list)  # e.g. clear the project's addopts
+    image: str | None = None  # the Docker image the project runs in, when it has one
+    python_version: str = ""  # the project's Python ("3.7.0"), when the suite knows it
 
     def runner(self) -> Runner:
         """A test runner for this workspace (its interpreter and pytest arguments)."""
