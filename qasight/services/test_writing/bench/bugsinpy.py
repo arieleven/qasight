@@ -107,6 +107,8 @@ def setup_commands(setup_sh: str) -> list[str]:
     ]
 
 
+# Test requirement files only: a dev file is the whole developer setup (pandas' pulls
+# dask, notebook and PyQt5, and a pytest-xdist too new for its frozen pytest).
 _TEST_REQUIREMENTS: Final[tuple[str, ...]] = (
     "test_requirements.txt",
     "test-requirements.txt",
@@ -117,9 +119,6 @@ _TEST_REQUIREMENTS: Final[tuple[str, ...]] = (
     "requirements/test.txt",
     "requirements/tests.txt",
     "requirements/testing.txt",
-    "requirements_dev.txt",
-    "requirements-dev.txt",
-    "dev-requirements.txt",
 )
 _TEST_EXTRAS: Final[tuple[str, ...]] = ("test", "tests", "testing")
 # Lint, release and docs tools: never needed to run a test, and slow to install.
