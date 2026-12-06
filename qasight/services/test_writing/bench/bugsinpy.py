@@ -216,6 +216,14 @@ def _same_name(spec: str, project: str) -> bool:
     return re.sub(r"[-_.]+", "-", name).lower() == re.sub(r"[-_.]+", "-", project).lower()
 
 
+_CHECK_CLASH = re.compile(r"^(pytest\S*) \S+ has requirement pytest\b", re.MULTILINE | re.I)
+
+
+def clashing_plugins(report: str) -> list[str]:
+    """pytest plugins ``pip check`` says need another pytest than the one installed."""
+    return sorted({m.group(1) for m in _CHECK_CLASH.finditer(report) if m.group(1) != "pytest"})
+
+
 def missing_from_check(report: str) -> list[str]:
     """Missing dependencies of pytest and its plugins, from ``pip check``.
 
@@ -610,6 +618,19 @@ class BugsInPySuite:
         # without execnet breaks every pandas run): ``pip check`` names them.
         for _ in range(2):
             _, report = docker_env.exec_output(name, "python -m pip check", workdir=root)
+            # A plugin too new for the frozen pytest (pytest-xdist 3.6 under pytest 5.4)
+            # stops every run: swap it for the newest release that fits, or drop it.
+            for plugin in clashing_plugins(report):
+                fresh = folder / "constraints-fresh.txt"
+                docker_env.exec_in(
+                    name,
+                    f"python -m pip uninstall -q -y {shlex.quote(plugin)} ; "
+                    f"python -m pip freeze | grep '==' > {shlex.quote(str(fresh))} ; "
+                    f"python -m pip install -q -c {shlex.quote(str(fresh))} --prefer-binary "
+                    + shlex.quote(plugin)
+                    + quiet,
+                    workdir=root,
+                )
             # Not the project itself: ``prepare`` installs it from the folder.
             missing = [m for m in missing_from_check(report) if not _same_name(m, project)]
             if not missing:
