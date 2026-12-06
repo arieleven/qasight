@@ -250,11 +250,9 @@ def pin_fallbacks(line: str) -> list[str]:
 
 # --prefer-binary: a range (spacy's ``preshed>=3.0.2,<3.1.0``) takes the newest release
 # with a wheel, not a newer sdist whose build pulls today's Cython and fails.
-# pytest plugins the bench never wants: coverage is measured apart, and lint plugins
-# from a project's dev requirements break newer pytest (pytest-flake8 in scrapy).
-_NO_PLUGINS: Final[tuple[str, ...]] = (
-    "-p", "no:pytest_cov", "-p", "no:flake8", "-p", "no:pep8", "-p", "no:pylint",
-)  # fmt: skip
+# pytest-cov is off: coverage is measured apart, and an old release left in a freeze
+# breaks a newer pytest (scrapy). Lint plugins stay: conftests read their options.
+_NO_PLUGINS: Final[tuple[str, ...]] = ("-p", "no:pytest_cov")
 _FROZEN_PIP: Final[str] = "python -m pip install -q --no-deps --prefer-binary"
 _MAX_DROPS: Final[int] = 12
 _RESOLVE_S: Final[int] = 300
