@@ -21,6 +21,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- `qasight test-bench`: tests that fail on the fixed code (doubts) no longer stop the mutation run, they are left out and listed; the report says how many tasks each mutation mean covers; Pynguin on a project below Python 3.10 is "not applicable" instead of a crash.
 - `qasight test-bench` on old projects: mutation scores come from mutmut 2 where mutmut 3 can't run (Python before 3.10, all of BugsInPy), coverage works with coverage 4 and 5 (`COVERAGE_FILE` instead of `--data-file`, no `-q`), the developers' tests get coverage and mutation too (they are named by node id), and each row's solver label carries the model (`claude-code:haiku`), so two models' runs no longer merge in a report. New `--solver saved --from RUN_FOLDER` scores a run's kept tests again without a model call.
 - `qasight test-bench` on macOS: the pytest probe was written under `/var/folders`, a symlink the BugsInPy container doesn't mount, so every task failed with "tests did not run". The runner and mutmut scratch folders now use the real path. `test-bench check` checks the tune side by default (`--split`), and `--limit` takes tasks from each project in turn instead of the first N, which were all one held-out project.
 - The `api` and `otel` extras cap OpenTelemetry below 1.46: with opentelemetry-api 1.46.0, FastAPI's built-in telemetry fails every API request (`get_logger()` TypeError).

@@ -69,6 +69,7 @@ class MutationScore:
     version: str | None = None
     unavailable: str | None = None
     seconds: float | None = None
+    deselected: list[str] = field(default_factory=list)  # failing tests left out
 
 
 @dataclass
@@ -161,7 +162,9 @@ def _toml_list(items: Sequence[str]) -> str:
     return "[" + ", ".join(json.dumps(i) for i in items) + "]"
 
 
-def mutmut_config(root: Path, target: Path, tests: Sequence[Path]) -> str:
+def mutmut_config(
+    root: Path, target: Path, tests: Sequence[Path], extra: Sequence[str] = ()
+) -> str:
     """The ``[tool.mutmut]`` section that mutates *target* only and runs *tests*."""
     rel = target.resolve().relative_to(root.resolve())
     top = rel.parts[0]
@@ -177,7 +180,7 @@ def mutmut_config(root: Path, target: Path, tests: Sequence[Path]) -> str:
         f"source_paths = {_toml_list([source])}\n"
         f"only_mutate = {_toml_list([rel.as_posix()])}\n"
         f"also_copy = {_toml_list(also)}\n"
-        f"pytest_add_cli_args = {_toml_list(['-p', 'no:cacheprovider'])}\n"
+        f"pytest_add_cli_args = {_toml_list(['-p', 'no:cacheprovider', *extra])}\n"
         f"pytest_add_cli_args_test_selection = {_toml_list(selection)}\n"
     )
 
@@ -241,7 +244,9 @@ def run_mutmut(
         pyproject = work / "pyproject.toml"
         text = pyproject.read_text(encoding="utf-8") if pyproject.is_file() else ""
         pyproject.write_text(
-            _without_mutmut_section(text) + "\n" + mutmut_config(work, rel_target, rel_tests),
+            _without_mutmut_section(text)
+            + "\n"
+            + mutmut_config(work, rel_target, rel_tests, pytest_args),
             encoding="utf-8",
         )
         env = dict(os.environ)
@@ -423,14 +428,28 @@ def measure(
     *tests* may be pytest node ids (``tests/test_x.py::test_a``): every metric runs just
     those, so a failing neighbour in the same file doesn't spoil mutation's clean run.
     """
+    deselect: list[str] = []
+    if mutation:
+        # Mutation needs a green suite; tests that fail on this code (a writer's doubts,
+        # which may point at a real bug) are left out of it, and listed.
+        first = runner.run(tests)
+        deselect = sorted(
+            o.nodeid
+            for o in first.outcomes
+            if o.status not in PASSING and not o.nodeid.startswith("<")  # not collect errors
+        )
+    found = None
+    if mutation:
+        found = run_mutmut(
+            runner.root,
+            target,
+            tests,
+            python=runner.python,
+            pytest_args=[*runner.extra_args, *(a for n in deselect for a in ("--deselect", n))],
+        )
+        found.deselected = deselect
     return StandardMetrics(
         coverage=measure_coverage(runner, tests, target),
-        mutation=(
-            run_mutmut(
-                runner.root, target, tests, python=runner.python, pytest_args=runner.extra_args
-            )
-            if mutation
-            else None
-        ),
+        mutation=found,
         stability=stability(runner, tests, stable_runs) if stable_runs > 0 else None,
     )

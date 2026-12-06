@@ -2,7 +2,7 @@
 type: spec
 status: current
 created: 2026-12-05
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # Test-Writing Engines - 2026-12-05
@@ -31,8 +31,17 @@ Free tools already write strong tests. Plain Claude Code with Opus 5.5 scores 87
 
 ## First run (2026-12-05, tune split, 12 BugsInPy bugs from tqdm and thefuck)
 
-- Developers' tests: 12 of 12 detected (the ceiling).
-- Claude Code + Haiku: 5 of 12 (95% interval 19 to 68%) at 95.6% line and 89.9% branch coverage, overall 80, $0.32. High coverage and a good internal score still missed 7 real bugs, which is why detection is the headline.
+| Engine | Detected | mutmut 2 | Line / branch | Cost (API price) | Time |
+|---|---|---|---|---|---|
+| Developers' tests | 12/12 | 17.0 | 52.7 / 29.9 | 0 | 1 min |
+| Claude Code + Haiku | 5/12 | 70.9 | 90.8 / 83.9 | $0.32 | 35 min |
+| Claude Code + Sonnet | 7/12 | 78.7 | 95.5 / 92.1 | $2.70 | 42 min |
+| QASight pipeline, Haiku, review | 6/12 | (1 task) | 92.5 / 87.2 | $1.28 | 2 h 20 |
+| QASight pipeline, Haiku+Sonnet, bug-hunt | 7/12 | (3 tasks) | 97.0 / 92.8 | $10.02 | 2 h 46 |
+| Pynguin | 1/12 | (not applicable on 3.7) | 58.5 / 39.5 | 0 | 28 min |
+
+- High coverage and mutation scores did not predict catching real bugs: the developers' tests have the lowest of both and catch all 12. Detection stays the headline.
+- No two AI engines differ significantly (McNemar p >= 0.5 with 12 tasks). Plain Claude Code + Sonnet ties the best pipeline level at about a quarter of the cost and time, so the pipeline has not yet earned its place over the default engine.
 - The run exposed bench gaps fixed in the same day: the macOS temp-folder symlink, `check` picking held-out bugs, no mutation score before Python 3.10 (now mutmut 2), coverage 5 flags, no coverage for node-id tests, and labels without the model.
 
 ## Next

@@ -77,7 +77,14 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
                     for r in group
                     if r.get("detected") and (r.get("fault") or {}).get("only_errors")
                 ),
+                "not_applicable": sum(
+                    1 for r in group if (r.get("meta") or {}).get("not_applicable")
+                ),
                 "mutation_mean": _mean(_get(r, "standard", "mutation", "score") for r in group),
+                # A mean over fewer tasks than the others' isn't comparable: say how many.
+                "mutation_tasks": sum(
+                    1 for r in group if _get(r, "standard", "mutation", "score") is not None
+                ),
                 "line_coverage_mean": _mean(
                     _get(r, "standard", "coverage", "lines_pct") for r in group
                 ),
@@ -144,7 +151,9 @@ def text(summary: dict[str, Any], *, title: str = "") -> str:
         )
         extra = []
         if s["mutation_mean"] is not None:
-            extra.append(f"mutmut {s['mutation_mean']}")
+            on = s.get("mutation_tasks")
+            part = f" on {on} of {s['tasks']} tasks" if on is not None and on < s["tasks"] else ""
+            extra.append(f"mutmut {s['mutation_mean']}{part}")
         if s["line_coverage_mean"] is not None:
             extra.append(f"lines {s['line_coverage_mean']}%")
         if s["branch_coverage_mean"] is not None:
@@ -153,8 +162,11 @@ def text(summary: dict[str, Any], *, title: str = "") -> str:
             extra.append(f"our overall {s['overall_mean']} (guide only)")
         if s["cost_usd"] is not None:
             extra.append(f"${s['cost_usd']}")
-        if s["errors"]:
-            extra.append(f"{s['errors']} broke")
+        na = s.get("not_applicable") or 0
+        if s["errors"] - na > 0:
+            extra.append(f"{s['errors'] - na} broke")
+        if na:
+            extra.append(f"{na} not applicable")
         if extra:
             lines.append("    " + ", ".join(extra))
     for p in summary["pairs"]:

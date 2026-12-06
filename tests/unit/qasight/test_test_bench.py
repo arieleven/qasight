@@ -407,6 +407,16 @@ def test_measure_takes_node_ids(tmp_path, monkeypatch):
         def coverage(self, files, target):
             seen["coverage"] = [str(f) for f in files]
 
+        def run(self, files):
+            from qasight.services.test_writing.runner import RunResult, TestOutcome
+
+            return RunResult(
+                outcomes=[
+                    TestOutcome("tests/test_a.py::test_x", "passed"),
+                    TestOutcome("tests/test_a.py::test_y", "failed"),  # a doubt
+                ]
+            )
+
     def fake_mutmut(root, target, files, *, python, pytest_args):
         seen["mutmut"] = ([str(f) for f in files], list(pytest_args))
         return standard.MutationScore(tool="mutmut", score=50.0)
@@ -415,8 +425,13 @@ def test_measure_takes_node_ids(tmp_path, monkeypatch):
     ids = [Path("tests/test_a.py::test_x"), Path("tests/test_a.py::test_y")]
     found = standard.measure(FakeRunner(), tmp_path / "a.py", ids, stable_runs=0)  # type: ignore[arg-type]
     assert seen["coverage"] == ["tests/test_a.py::test_x", "tests/test_a.py::test_y"]
-    assert seen["mutmut"] == (seen["coverage"], ["-o", "addopts="])
+    # The failing test (a doubt) is left out of mutation, which needs a green suite.
+    assert seen["mutmut"] == (
+        seen["coverage"],
+        ["-o", "addopts=", "--deselect", "tests/test_a.py::test_y"],
+    )
     assert found.mutation is not None and found.mutation.score == 50.0
+    assert found.mutation.deselected == ["tests/test_a.py::test_y"]
 
 
 def test_saved_tests_are_rescored_without_a_model(shop_task, tmp_path):
@@ -458,3 +473,27 @@ def test_rows_carry_the_model_in_the_solver_label():
     assert _label(SolveOptions(solver="qasight", model_label="haiku", level="review")) == (
         "qasight:haiku:review"
     )
+
+
+def test_pynguin_is_not_applicable_before_python_310(tmp_path):
+    from qasight.services.test_writing import engines
+
+    old = tmp_path / "python"
+    old.write_text("#!/bin/sh\necho 3 7\n")
+    old.chmod(0o755)
+    ran = engines.pynguin(tmp_path, "m.py", exe="no-pynguin", project_python=str(old))
+    assert ran.error and "not applicable" in ran.error and ran.info["not_applicable"]
+
+
+def test_report_counts_mutation_tasks_and_not_applicable():
+    rows = [
+        {"solver": "s", "detected": True, "standard": {"mutation": {"score": 80.0}}},
+        {"solver": "s", "detected": False, "standard": {"mutation": {"score": None}}},
+        {"solver": "s", "detected": False, "error": "not applicable: x",
+         "meta": {"not_applicable": True}},
+    ]  # fmt: skip
+    found = report.summarize(rows)["solvers"][0]
+    assert found["mutation_tasks"] == 1 and found["not_applicable"] == 1
+    text = report.text({"solvers": [found], "pairs": []}, title="t")
+    assert "mutmut 80.0 on 1 of 3 tasks" in text and "1 not applicable" in text
+    assert "broke" not in text
