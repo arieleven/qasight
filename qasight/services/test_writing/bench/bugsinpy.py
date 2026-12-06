@@ -206,7 +206,9 @@ def cap_newer(line: str) -> str:
     return f"{name}{spec + ',' if spec else ''}{cap}"
 
 
-_CHECK_MISSING = re.compile(r"\brequires ([A-Za-z0-9][A-Za-z0-9._-]*[^,]*), which is not installed")
+_CHECK_MISSING = re.compile(
+    r"^(\S+) \S+ requires ([A-Za-z0-9][A-Za-z0-9._-]*[^,]*), which is not installed", re.MULTILINE
+)
 
 
 def _same_name(spec: str, project: str) -> bool:
@@ -215,11 +217,16 @@ def _same_name(spec: str, project: str) -> bool:
 
 
 def missing_from_check(report: str) -> list[str]:
-    """``pip check`` lines "x 1.0 requires execnet>=1.1, which is not installed" -> specs."""
+    """Missing dependencies of pytest and its plugins, from ``pip check``.
+
+    "pytest-xdist 1.31.0 requires execnet>=1.1, which is not installed" -> ``execnet>=1.1``.
+    Only pytest's own family: a broken plugin stops every run, while filling every gap
+    in pandas' dev environment (tables, s3fs, ...) took longer than the check itself.
+    """
     found: list[str] = []
     for match in _CHECK_MISSING.finditer(report):
-        spec = match.group(1).strip()
-        if spec not in found:
+        spec = match.group(2).strip()
+        if match.group(1).lower().startswith("pytest") and spec not in found:
             found.append(spec)
     return found
 
@@ -243,6 +250,11 @@ def pin_fallbacks(line: str) -> list[str]:
 
 # --prefer-binary: a range (spacy's ``preshed>=3.0.2,<3.1.0``) takes the newest release
 # with a wheel, not a newer sdist whose build pulls today's Cython and fails.
+# pytest plugins the bench never wants: coverage is measured apart, and lint plugins
+# from a project's dev requirements break newer pytest (pytest-flake8 in scrapy).
+_NO_PLUGINS: Final[tuple[str, ...]] = (
+    "-p", "no:pytest_cov", "-p", "no:flake8", "-p", "no:pep8", "-p", "no:pylint",
+)  # fmt: skip
 _FROZEN_PIP: Final[str] = "python -m pip install -q --no-deps --prefer-binary"
 _MAX_DROPS: Final[int] = 12
 _RESOLVE_S: Final[int] = 300
@@ -584,10 +596,12 @@ class BugsInPySuite:
                     workdir=root,
                 )
             except docker_env.DockerError:
-                # One at a time with no resolving: what fits goes in, the rest is skipped.
+                # One at a time, still resolved under the constraints (with --no-deps an
+                # unpinned pytest-timeout came in at 2.4, which needs pytest 7): what fits
+                # goes in, the rest is skipped.
                 for line in wanted:
                     docker_env.exec_in(
-                        name, pip + "--no-deps " + shlex.quote(line) + quiet, workdir=root
+                        name, "timeout 120 " + pip + shlex.quote(line) + quiet, workdir=root
                     )
         if packaged:
             for extra in extras:
@@ -596,7 +610,7 @@ class BugsInPySuite:
                 )
         # Packages put in with --no-deps can miss their own dependencies (pytest-xdist
         # without execnet breaks every pandas run): ``pip check`` names them.
-        for _ in range(3):
+        for _ in range(2):
             _, report = docker_env.exec_output(name, "python -m pip check", workdir=root)
             # Not the project itself: ``prepare`` installs it from the folder.
             missing = [m for m in missing_from_check(report) if not _same_name(m, project)]
@@ -680,10 +694,8 @@ class BugsInPySuite:
                     gold_test_ids=gold_node_ids(read_any(bug / "run_test.sh"), root),
                     # Same flags for every project: its addopts may need plugins we skip.
                     # One token: pytest < 3.3 reads ``-o`` as nargs="*", so a separate
-                    # value would swallow the test paths that follow it. pytest-cov is
-                    # off: coverage is measured apart, and an old release left in a
-                    # freeze breaks a newer pytest (scrapy).
-                    pytest_args=["--override-ini=addopts=", "-p", "no:pytest_cov"],
+                    # value would swallow the test paths that follow it.
+                    pytest_args=["--override-ini=addopts=", *_NO_PLUGINS],
                     image=image,
                     python_version=task.python,
                 )
