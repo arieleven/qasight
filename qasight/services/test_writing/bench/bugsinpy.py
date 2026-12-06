@@ -209,6 +209,11 @@ def cap_newer(line: str) -> str:
 _CHECK_MISSING = re.compile(r"\brequires ([A-Za-z0-9][A-Za-z0-9._-]*[^,]*), which is not installed")
 
 
+def _same_name(spec: str, project: str) -> bool:
+    name = re.split(r"[\[<>=!~;\s]", spec, maxsplit=1)[0]
+    return re.sub(r"[-_.]+", "-", name).lower() == re.sub(r"[-_.]+", "-", project).lower()
+
+
 def missing_from_check(report: str) -> list[str]:
     """``pip check`` lines "x 1.0 requires execnet>=1.1, which is not installed" -> specs."""
     found: list[str] = []
@@ -447,7 +452,12 @@ class BugsInPySuite:
             setup_lines = setup_commands(setup)
             for command in setup_lines:
                 docker_env.exec_in(name, command + " || true", workdir=root)
-            self._install_missing(name, root, installs_self=any(map(_installs_self, setup_lines)))
+            self._install_missing(
+                name,
+                root,
+                installs_self=any(map(_installs_self, setup_lines)),
+                project=task.group,
+            )
             docker_env.exec_in(
                 name,
                 "python -c 'import pytest' 2>/dev/null || python -m pip install -q pytest; "
@@ -523,7 +533,9 @@ class BugsInPySuite:
         return sections
 
     @staticmethod
-    def _install_missing(name: str, root: Path, *, installs_self: bool = False) -> None:
+    def _install_missing(
+        name: str, root: Path, *, installs_self: bool = False, project: str = ""
+    ) -> None:
         """What BugsInPy's freeze left out, never changing a version it pinned.
 
         BugsInPy's setup.sh installs the project itself (``setup.py develop``), which
@@ -586,7 +598,8 @@ class BugsInPySuite:
         # without execnet breaks every pandas run): ``pip check`` names them.
         for _ in range(3):
             _, report = docker_env.exec_output(name, "python -m pip check", workdir=root)
-            missing = missing_from_check(report)
+            # Not the project itself: ``prepare`` installs it from the folder.
+            missing = [m for m in missing_from_check(report) if not _same_name(m, project)]
             if not missing:
                 break
             docker_env.exec_in(
