@@ -206,6 +206,19 @@ def cap_newer(line: str) -> str:
     return f"{name}{spec + ',' if spec else ''}{cap}"
 
 
+_CHECK_MISSING = re.compile(r"\brequires ([A-Za-z0-9][A-Za-z0-9._-]*[^,]*), which is not installed")
+
+
+def missing_from_check(report: str) -> list[str]:
+    """``pip check`` lines "x 1.0 requires execnet>=1.1, which is not installed" -> specs."""
+    found: list[str] = []
+    for match in _CHECK_MISSING.finditer(report):
+        spec = match.group(1).strip()
+        if spec not in found:
+            found.append(spec)
+    return found
+
+
 def pin_fallbacks(line: str) -> list[str]:
     """Nearest stand-ins for an exact pin the index no longer serves.
 
@@ -569,6 +582,18 @@ class BugsInPySuite:
                 docker_env.exec_in(
                     name, pip + f"--no-build-isolation -e '.[{extra}]'" + quiet, workdir=root
                 )
+        # Packages put in with --no-deps can miss their own dependencies (pytest-xdist
+        # without execnet breaks every pandas run): ``pip check`` names them.
+        for _ in range(3):
+            _, report = docker_env.exec_output(name, "python -m pip check", workdir=root)
+            missing = missing_from_check(report)
+            if not missing:
+                break
+            docker_env.exec_in(
+                name,
+                " ; ".join(pip + "--prefer-binary " + shlex.quote(m) + quiet for m in missing),
+                workdir=root,
+            )
 
     @contextmanager
     def prepare(self, task: BenchTask) -> Iterator[Workspace]:

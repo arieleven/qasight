@@ -718,3 +718,14 @@ def test_gold_node_ids_skip_helpers_pytest_cannot_collect():
     assert bugsinpy.gold_node_ids(run) == [
         "tests/test_offsite.py::TestOffsite4::test_process_output"
     ]
+
+
+def test_missing_from_pip_check_and_cython_cap():
+    report = (
+        "pytest-xdist 1.31.0 requires execnet>=1.1, which is not installed.\n"
+        "baz 2 has requirement six>=1, but you have six 0.9.\n"
+    )
+    assert bugsinpy.missing_from_check(report) == ["execnet>=1.1"]
+    assert bugsinpy.cap_newer("cython>=0.25") == "cython>=0.25,<3"
+    assert bugsinpy.cap_newer("Cython==0.29.21") == "Cython==0.29.21"
+    assert bugsinpy.cap_newer("six") == "six"
