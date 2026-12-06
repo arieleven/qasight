@@ -97,7 +97,7 @@ SETTINGS: Final[tuple[SettingKey, ...]] = (
         ("write_tests", "engine"),
         "TESTO_WRITE_TESTS_ENGINE",
         "text",
-        "Default engine of `qasight write-tests`: claude-code, qasight, coverup or pynguin.",
+        "Default engine of `qasight write-tests`: claude-code, qasight, coverup, pynguin or hypothesis.",
     ),
     SettingKey(
         ("write_tests", "probe"),

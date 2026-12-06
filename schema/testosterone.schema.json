@@ -213,7 +213,7 @@
             },
             "engine": {
               "type": "string",
-              "description": "Default engine of `qasight write-tests`: claude-code, qasight, coverup or pynguin. Overridden by TESTO_WRITE_TESTS_ENGINE."
+              "description": "Default engine of `qasight write-tests`: claude-code, qasight, coverup, pynguin or hypothesis. Overridden by TESTO_WRITE_TESTS_ENGINE."
             },
             "probe": {
               "type": "boolean",

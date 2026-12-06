@@ -17,6 +17,11 @@ Solvers:
     Pynguin (se2p/pynguin), the standard search-based test generator for
     Python: the no-model baseline every LLM result should beat. It needs
     Python 3.10+ and imports the module, so it runs where the code runs.
+``hypothesis``
+    Hypothesis' ghostwriter (MPL-2.0): property tests with no model. With
+    ``claude-code``, ``properties`` adds a pass where Claude writes the
+    properties (label ``+properties``). Both install Hypothesis into the task's
+    throwaway environment when it is missing.
 ``gold``
     The developers' own bug-revealing tests: the ceiling, and a check that
     the task and the scoring work (it should score close to 100% detected).
@@ -58,6 +63,7 @@ class SolveOptions:
     coverup: str = "coverup"
     drafts: int = 1
     probe: bool = False  # the probe step (claude-code: a second pass; qasight: a step)
+    properties: bool = False  # claude-code: a Hypothesis property pass
     standard: bool = True
     mutation: bool = True
     assess: bool = True
@@ -118,6 +124,16 @@ def _engine(task: BenchTask, ws: Workspace, opts: SolveOptions) -> engines.Engin
             model=opts.agent_model,
             max_turns=opts.agent_max_turns,
             probe=opts.probe,
+            properties=opts.properties,
+            install=True,
+        )
+    if opts.solver == "hypothesis":
+        return engines.hypothesis(
+            ws.root,
+            task.target,
+            python=ws.python,
+            install=True,
+            pytest_args=tuple(ws.pytest_args),
         )
     if opts.solver == "coverup":
         return engines.coverup(ws.root, task.target, exe=opts.coverup, model=opts.agent_model)
@@ -132,6 +148,8 @@ def _engine(task: BenchTask, ws: Workspace, opts: SolveOptions) -> engines.Engin
 
 def _label(opts: SolveOptions) -> str:
     extra = "+probe" if opts.probe and opts.solver in ("qasight", "claude-code") else ""
+    if opts.properties and opts.solver == "claude-code":
+        extra += "+properties"
     if opts.solver == "qasight":
         return f"qasight:{opts.model_label}:{opts.level}{extra}"
     if opts.solver in ("claude-code", "coverup"):
@@ -171,7 +189,7 @@ def restore_saved(task: BenchTask, ws: Workspace, row: dict[str, Any]) -> tuple[
         shutil.copy2(path, dest)
         tests.append(dest)
     label = str(row.get("solver") or "saved")
-    if label in engines.ENGINES_BY_ID and label != "pynguin":
+    if label in engines.ENGINES_BY_ID and engines.ENGINES_BY_ID[label].uses_model:
         label = f"{label}:{Path(row['_dir']).parent.name}"  # older rows had no model
     return tests, label
 
@@ -208,7 +226,7 @@ def run_task(
                 tests, info = write_gold(ws)
                 if ws.gold_test_ids:
                     tests = [ws.root / i for i in ws.gold_test_ids]
-            elif opts.solver in ("pynguin", "claude-code", "coverup"):
+            elif opts.solver in ("pynguin", "claude-code", "coverup", "hypothesis"):
                 ran = _engine(task, ws, opts)
                 tests = ran.tests
                 info = {

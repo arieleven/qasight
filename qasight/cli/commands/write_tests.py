@@ -245,6 +245,7 @@ def _run_engine(
     assess: bool,
     record: bool,
     probe: bool = False,
+    properties: bool = False,
 ) -> dict[str, Any]:
     """Write tests with another engine, score them like ours, keep the record."""
     import uuid
@@ -259,7 +260,11 @@ def _run_engine(
     root = find_project_root(Path.cwd())
     interpreter = python or sys.executable
     if engine == "claude-code":
-        ran = engines.claude_code(root, target, python=interpreter, model=model, probe=probe)
+        ran = engines.claude_code(
+            root, target, python=interpreter, model=model, probe=probe, properties=properties
+        )
+    elif engine == "hypothesis":
+        ran = engines.hypothesis(root, target, python=interpreter)
     elif engine == "coverup":
         ran = engines.coverup(root, target, model=model)
     else:
@@ -280,6 +285,7 @@ def _run_engine(
         "points": [],
         "error": ran.error,
         "notes": [f"{k}: {v}" for k, v in ran.info.items() if v is not None],
+        "failing_on_current": ran.info.get("failing_on_current"),
         "written": {},
         "source": "cli",
         **stamp(),
@@ -315,6 +321,13 @@ def _engine_text(data: dict[str, Any]) -> str:
     lines.append(f"  {data['tokens']['total']:,} tokens{cost}, {data['duration_s']} s")
     if data.get("overall") is not None:
         lines.append(f"  overall {data['overall']} (QASight's score, a guide)")
+    failing = data.get("failing_on_current") or {}
+    if failing:
+        lines.append(
+            f"  taken out, {len(failing)} failed on the current code (a bug, or input the code "
+            "rejects by design):"
+        )
+        lines += [f"    {name}: {why}" for name, why in list(failing.items())[:10]]
     lines.append("Compare engines on real bugs: qasight test-bench run bugsinpy --solver ENGINE")
     return "\n".join(lines)
 
@@ -495,6 +508,12 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         "negatives, machine constants, pytest.raises with match=. Default: "
         "QASIGHT_WRITE_TESTS_PROBE, else the probe switch in Settings > Test writing, else off.",
     ),
+    properties: bool = typer.Option(
+        False,
+        "--properties",
+        help="claude-code: a pass where Claude writes Hypothesis property tests from the "
+        "ghostwriter's skeleton (needs hypothesis[cli] in the project's Python).",
+    ),
     drafts: int = typer.Option(
         1,
         "--drafts",
@@ -505,7 +524,7 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
     engine: str = typer.Option(
         None,
         "--engine",
-        help="claude-code (default), qasight, coverup or pynguin. Default: "
+        help="claude-code (default), qasight, coverup, pynguin or hypothesis. Default: "
         "QASIGHT_WRITE_TESTS_ENGINE, else qasight when --quality or --steps is given, else the "
         "engine picked in Settings > Test writing, else claude-code.",
     ),
@@ -604,6 +623,12 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
         chosen_engine = engines_mod.resolve(engine, pipeline_asked=pipeline_asked)
     except engines_mod.EngineError as exc:
         raise _fail(str(exc), EngineExitCode.INVALID_INPUT, as_json) from None
+    if properties and chosen_engine != "claude-code":
+        raise _fail(
+            "--properties works with the claude-code engine (--engine hypothesis needs no model)",
+            EngineExitCode.INVALID_INPUT,
+            as_json,
+        )
     if chosen_engine != "qasight":
         data = _run_engine(
             chosen_engine,
@@ -613,6 +638,7 @@ def write_tests(  # noqa: PLR0913 - one option per pipeline knob
             assess=not no_assess,
             record=not no_record,
             probe=probe,
+            properties=properties,
         )
         typer.echo(json.dumps(data, indent=2) if as_json else _engine_text(data))
         if data.get("error"):

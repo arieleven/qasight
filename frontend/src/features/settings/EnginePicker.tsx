@@ -4,13 +4,13 @@ import { apiClient, type WriteTestsEngines } from "../../lib/api-client";
 import { Card } from "../../components/ui";
 
 type EngineInfo = WriteTestsEngines["engines"][number];
-type EngineId = "claude-code" | "qasight" | "coverup" | "pynguin";
+type EngineId = "claude-code" | "qasight" | "coverup" | "pynguin" | "hypothesis";
 
 export const ENGINE_QUERY_KEY = ["test-writing-engine"];
 const QUERY_KEY = ENGINE_QUERY_KEY;
 
 function isEngineId(value: string): value is EngineId {
-  return value === "claude-code" || value === "qasight" || value === "coverup" || value === "pynguin";
+  return value === "claude-code" || value === "qasight" || value === "coverup" || value === "pynguin" || value === "hypothesis";
 }
 
 /** What the saved settings stand for on the command line, flag by flag. */
