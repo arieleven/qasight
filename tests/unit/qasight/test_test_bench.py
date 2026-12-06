@@ -708,3 +708,13 @@ def test_blocking_pin_and_self_install_and_extras(tmp_path):
     assert not bugsinpy._installs_self("pip install pytest==3.10.1")
     (tmp_path / "setup.py").write_text("setup(extras_require={'tests': ['pytest']})")
     assert bugsinpy.declared_test_extras(tmp_path) == ["tests"]
+
+
+def test_gold_node_ids_skip_helpers_pytest_cannot_collect():
+    run = (
+        "python -m unittest -q tests.test_offsite.TestOffsite4._get_spiderargs\n"
+        "python -m unittest -q tests.test_offsite.TestOffsite4.test_process_output\n"
+    )
+    assert bugsinpy.gold_node_ids(run) == [
+        "tests/test_offsite.py::TestOffsite4::test_process_output"
+    ]

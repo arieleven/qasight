@@ -249,7 +249,10 @@ def gold_node_ids(run_test: str) -> list[str]:
                             break
         else:
             ids += [w for w in words if "::" in w or w.endswith(".py")]
-    return ids
+    # unittest runs any method it is named (scrapy-1 names a helper, ``_get_spiderargs``);
+    # pytest collects only test methods, and a name it can't find fails the whole run.
+    collectable = [i for i in ids if "::" not in i or i.rsplit("::", 1)[1].startswith("test")]
+    return collectable or ids
 
 
 def _git(repo: Path, *args: str, timeout: float = 900.0) -> str:
