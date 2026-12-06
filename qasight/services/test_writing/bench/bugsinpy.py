@@ -192,6 +192,25 @@ def pin_fallbacks(line: str) -> list[str]:
     return [*found, f"{name}~={major}.{minor}.0"]
 
 
+_MAX_DROPS: Final[int] = 12
+_BLOCKER = re.compile(
+    r"(?:No matching distribution found for|satisfies the requirement|"
+    r"Could not build wheels for|Failed building wheel for|Failed to build)\s+([A-Za-z0-9._-]+)"
+)
+
+
+def blocking_pin(message: str, lines: list[str]) -> str | None:
+    """The requirement line pip's error names as the one it couldn't install."""
+    for match in _BLOCKER.finditer(message):
+        wanted = re.split(r"[=<>!~\[]", match.group(1), maxsplit=1)[0]
+        key = re.sub(r"[-_.]+", "-", wanted).lower()
+        for line in lines:
+            name = re.split(r"[=<>!~\[\s;]", line, maxsplit=1)[0]
+            if re.sub(r"[-_.]+", "-", name).lower() == key:
+                return line
+    return None
+
+
 def gold_node_ids(run_test: str) -> list[str]:
     """run_test.sh lines -> pytest node ids (unittest dotted names converted)."""
     ids = []
@@ -362,23 +381,8 @@ class BugsInPySuite:
         with docker_env.container(
             docker_env.base_image(task.python), name=name, workdir=root, env=docker_env.env_flag()
         ):
-            # The exact freeze first, with no resolving (new transitive versions break old
-            # code); a pin that fails then goes one at a time so one bad line only skips.
-            (root.parent / "requirements.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-            exec_all = f"python -m pip install -q --no-deps -r {shlex.quote(str(root.parent / 'requirements.txt'))}"
-            try:
-                docker_env.exec_in(name, exec_all, workdir=root)
-            except docker_env.DockerError:
-                for line in lines:
-                    tries = [line, *pin_fallbacks(line)]
-                    docker_env.exec_in(
-                        name,
-                        " || ".join(
-                            "python -m pip install -q --no-deps " + shlex.quote(t) for t in tries
-                        )
-                        + " || true",
-                        workdir=root,
-                    )
+            # The exact freeze, with no resolving (new transitive versions break old code).
+            self._install_frozen(name, root, lines)
             for command in setup_commands(setup):
                 docker_env.exec_in(name, command + " || true", workdir=root)
             self._install_missing(name, root)
@@ -390,6 +394,45 @@ class BugsInPySuite:
             )
             docker_env.commit(name, tag)
         return tag
+
+    @staticmethod
+    def _install_frozen(name: str, root: Path, lines: list[str]) -> None:
+        """BugsInPy's freeze in one pip call, dropping each pin pip names as the blocker.
+
+        One dead pin (a yanked ``mysql-connector-python==8.0.20`` among luigi's 195)
+        used to send every line through its own pip call. Now the pin pip reports is
+        set aside and the rest go in again together; set-aside pins then try their
+        stand-ins (:func:`pin_fallbacks`) one by one. When pip's message names no pin,
+        what is left goes one line at a time, as before.
+        """
+        req = root.parent / "requirements.txt"
+        left = list(lines)
+        dropped: list[str] = []
+        for _ in range(_MAX_DROPS):
+            req.write_text("\n".join(left) + "\n", encoding="utf-8")
+            try:
+                docker_env.exec_in(
+                    name,
+                    f"python -m pip install -q --no-deps -r {shlex.quote(str(req))}",
+                    workdir=root,
+                )
+            except docker_env.DockerError as exc:
+                blocker = blocking_pin(str(exc), left)
+                if blocker is None:
+                    break
+                left.remove(blocker)
+                dropped.append(blocker)
+            else:
+                left = []
+                break
+        for line in [*left, *dropped]:
+            tries = [line, *pin_fallbacks(line)] if line in dropped else [line]
+            docker_env.exec_in(
+                name,
+                " || ".join("python -m pip install -q --no-deps " + shlex.quote(t) for t in tries)
+                + " || true",
+                workdir=root,
+            )
 
     @staticmethod
     def _install_missing(name: str, root: Path) -> None:

@@ -1183,7 +1183,8 @@ Scores test writing on outside benchmarks with outside tools, so the headline nu
 ```bash
 qasight test-bench suites                          # shop (3 sample bugs) and bugsinpy (229 by default)
 qasight test-bench check bugsinpy --limit 20       # developer tests, no model: pass on fixed, fail on buggy
-qasight test-bench split bugsinpy                  # the frozen tune and held-out projects
+qasight test-bench check bugsinpy --split all --all -j 4 --prune-images   # every bug, 4 at a time
+qasight test-bench split bugsinpy                  # the frozen tune, held-out and reserve sets
 qasight test-bench run bugsinpy --model haiku --quality review --limit 10
 qasight test-bench run bugsinpy --solver pynguin   # the no-model baseline
 qasight test-bench run bugsinpy --solver hypothesis # property tests, no model
@@ -1197,8 +1198,9 @@ qasight test-bench kept                            # write-tests tests still in 
 
 | Command or option | Meaning |
 |-------------------|---------|
-| `check SUITE [--id ID] [--limit N] [--split tune\|holdout\|all] [--all]` | Runs each task's developer test with no model, on the tune side by default. `--limit` (here and in `run`) takes tasks from each project in turn, so a sample isn't one project. Tasks that pass join the checked list in `~/.cache/qasight/bench/<suite>-validated.json` (`QASIGHT_BENCH_CACHE`). Exit `1` when none pass |
+| `check SUITE [--id ID] [--limit N] [--split tune\|holdout\|reserve\|all] [--all] [-j N] [--prune-images]` | Runs each task's developer test with no model, on the tune side by default. `--limit` (here and in `run`) takes tasks from each project in turn, so a sample isn't one project. `-j` checks several tasks at once; `--prune-images` removes each task's environment image afterwards (saves disk; a later run rebuilds it). Results, with the reason for each failure, go to `~/.cache/qasight/bench/<suite>-validated.json` (`QASIGHT_BENCH_CACHE`) after every task, on top of the checked list shipped in `bench/splits/<suite>-checked.json`. Exit `1` when none pass |
 | `split SUITE [--freeze] [--dir]` | Shows the frozen split. `--freeze` draws it once, whole projects per side, about 30% held out, and refuses to redraw |
+| `split SUITE --freeze --stratified [--holdout-project P] [--keep-tune ID] [--cap N] [--replace]` | Splits only checked tasks: projects named with `--holdout-project` are held out whole (unseen projects); every other project gives 30% of its checked tasks to the held-out side, at most `--cap` (default 20), and the rest of that share goes to a reserve nothing runs on. `--keep-tune` pins tasks already tuned on. `--replace` redraws a frozen manifest |
 | `run SUITE --split tune\|holdout` | Default `tune`. `holdout` is logged per score version; after 3 looks it needs `--extra-look` |
 | `--solver qasight\|claude-code\|coverup\|pynguin\|hypothesis\|gold\|saved` | `saved --from RUN_FOLDER` scores one earlier run's kept tests again with no model call, so an old run gains today's metrics. Every `write-tests` engine: our pipeline (`--quality`, `--model`, `--provider`, `--drafts` as in `write-tests`), the Claude Code agent (`--model`), CoverUp (`--coverup PATH`, `--model`, its own API key), Pynguin (`--pynguin PATH` on the host, the task image on Docker tasks), Hypothesis' ghostwriter (installed into the task's environment when missing), or the developers' tests as the ceiling. Rows are labelled `solver:model` |
 | `--probe` | `qasight` and `claude-code` solvers: add the probe step (rows labelled `+probe`) |
@@ -1212,7 +1214,7 @@ qasight test-bench kept                            # write-tests tests still in 
 | `kept` | Tests that `write-tests` wrote and that are still in git-tracked files, as kept, edited or removed, by model |
 | `--json` | Machine-readable output (on by itself for coding agents) |
 
-`QASIGHT_BENCH_DOCKER_ARGS` adds flags to every `docker run` (a proxy, a CA bundle, `--network host`). Exit codes: `0` done; `1` `check` found no valid task; `2` bad input, an edited or missing split, a task outside the split, or the look limit reached.
+`QASIGHT_BENCH_DOCKER_ARGS` adds flags to every `docker run` (a proxy, a CA bundle, `--network host`). Environment images fill what BugsInPy's frozen requirements miss (the project's own dependencies, test-only packages from its test requirement files and `tox.ini`) under a constraints file, so no pinned version changes; a pin the index no longer serves falls back to its release or the newest patch of its series. Exit codes: `0` done; `1` `check` found no valid task; `2` bad input, an edited or missing split, a task outside the split, or the look limit reached.
 ---
 
 ## `qasight server init`

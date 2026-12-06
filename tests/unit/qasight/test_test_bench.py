@@ -686,3 +686,9 @@ def test_test_requirements_read_project_files_and_tox(tmp_path):
         "python_toolbox",
     ]
     assert bugsinpy.test_requirements(tmp_path / "missing") == []
+
+
+def test_pin_fallbacks_for_yanked_releases():
+    assert bugsinpy.pin_fallbacks("numpy==1.19.0rc2") == ["numpy==1.19.0", "numpy~=1.19.0"]
+    assert bugsinpy.pin_fallbacks("six==1.15") == ["six~=1.15.0"]
+    assert bugsinpy.pin_fallbacks("requests>=2") == []
