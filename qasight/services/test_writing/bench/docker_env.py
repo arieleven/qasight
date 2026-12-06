@@ -122,6 +122,27 @@ def exec_in(name: str, command: str, *, workdir: Path, timeout: float = SETUP_TI
     return _docker("exec", "-w", str(workdir), name, "sh", "-c", command, timeout=timeout)
 
 
+def exec_output(
+    name: str, command: str, *, workdir: Path, timeout: float = SETUP_TIMEOUT_S
+) -> tuple[int, str]:
+    """Like :func:`exec_in`, but returns the exit code and all of stdout and stderr."""
+    try:
+        done = subprocess.run(  # nosec: B603, B607 - fixed argv, docker from PATH
+            ["docker", "exec", "-w", str(workdir), name, "sh", "-c", command],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
+    except FileNotFoundError:
+        raise DockerError("docker isn't installed (the BugsInPy suite needs it)") from None
+    except subprocess.TimeoutExpired:
+        raise DockerError(f"docker exec took longer than {int(timeout)} s") from None
+    return done.returncode, (done.stdout or "") + (done.stderr or "")
+
+
 def commit(name: str, tag: str) -> None:
     _docker("commit", name, tag, timeout=900)
 

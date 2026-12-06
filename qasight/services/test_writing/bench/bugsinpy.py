@@ -410,21 +410,18 @@ class BugsInPySuite:
         dropped: list[str] = []
         for _ in range(_MAX_DROPS):
             req.write_text("\n".join(left) + "\n", encoding="utf-8")
-            try:
-                docker_env.exec_in(
-                    name,
-                    f"python -m pip install -q --no-deps -r {shlex.quote(str(req))}",
-                    workdir=root,
-                )
-            except docker_env.DockerError as exc:
-                blocker = blocking_pin(str(exc), left)
-                if blocker is None:
-                    break
-                left.remove(blocker)
-                dropped.append(blocker)
-            else:
+            code, output = docker_env.exec_output(
+                name, f"python -m pip install -q --no-deps -r {shlex.quote(str(req))}", workdir=root
+            )
+            if code == 0:
                 left = []
                 break
+            # pip's own message, whole: its "ignored versions" line can run to 30 KB.
+            blocker = blocking_pin(output, left)
+            if blocker is None:
+                break
+            left.remove(blocker)
+            dropped.append(blocker)
         for line in [*left, *dropped]:
             tries = [line, *pin_fallbacks(line)] if line in dropped else [line]
             docker_env.exec_in(
