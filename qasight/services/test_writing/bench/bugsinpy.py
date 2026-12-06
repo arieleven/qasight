@@ -672,12 +672,21 @@ class BugsInPySuite:
                 timeout=120,
                 check=False,
             )
-            if undone.returncode != 0:
-                raise RuntimeError(f"could not undo the fix: {undone.stderr.strip()[-400:]}")
             for src in fixed_files:
-                buggy_files[src] = (undo / src.relative_to(root)).read_text(
-                    encoding="utf-8", errors="replace"
-                )
+                if undone.returncode == 0:
+                    buggy_files[src] = (undo / src.relative_to(root)).read_text(
+                        encoding="utf-8", errors="replace"
+                    )
+                else:
+                    # A few BugsInPy patches don't fit their own fixed commit (pandas-17's
+                    # rewrites the whole file): the buggy commit's file is the ground truth.
+                    rel = src.relative_to(root).as_posix()
+                    try:
+                        buggy_files[src] = _git(repo, "show", f"{task.meta['buggy']}:{rel}")
+                    except RuntimeError:
+                        raise RuntimeError(
+                            f"could not undo the fix: {undone.stderr.strip()[-400:]}"
+                        ) from None
             # The developer's bug-revealing tests: kept aside, buggy-commit text in the folder.
             gold: dict[Path, str] = {}
             for rel in filter(None, task.meta.get("test_file", "").split(";")):
