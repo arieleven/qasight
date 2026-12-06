@@ -127,7 +127,7 @@ _NOT_FOR_TESTS: Final[frozenset[str]] = frozenset(
     {
         "bandit", "black", "check-manifest", "codecov", "coveralls", "flake8", "isort",
         "mypy", "pip-tools", "pre-commit", "pyclean", "pylint", "sphinx", "tox", "twine",
-        "wheel",
+        "wheel", "pytest-cov",
     }
 )  # fmt: skip
 _SELF_INSTALL = re.compile(r"pip3?\s+install\b.*\s(-e\s+)?\.(\[[^\]]*\])?(\s|$)")
@@ -603,8 +603,10 @@ class BugsInPySuite:
                     gold_test_ids=gold_node_ids(read_any(bug / "run_test.sh")),
                     # Same flags for every project: its addopts may need plugins we skip.
                     # One token: pytest < 3.3 reads ``-o`` as nargs="*", so a separate
-                    # value would swallow the test paths that follow it.
-                    pytest_args=["--override-ini=addopts="],
+                    # value would swallow the test paths that follow it. pytest-cov is
+                    # off: coverage is measured apart, and an old release left in a
+                    # freeze breaks a newer pytest (scrapy).
+                    pytest_args=["--override-ini=addopts=", "-p", "no:pytest_cov"],
                     image=image,
                     python_version=task.python,
                 )
