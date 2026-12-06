@@ -118,13 +118,19 @@ def measure_coverage(runner: Runner, files: Sequence[Path], target: Path) -> Cov
     return coverage_parts(report.summary)
 
 
-def stability(runner: Runner, files: Sequence[Path], runs: int = STABLE_RUNS) -> Stability:
-    """Run *files* ``runs`` times; a test is stable only when it passed every time."""
+def stability(
+    runner: Runner,
+    files: Sequence[Path],
+    runs: int = STABLE_RUNS,
+    *,
+    green: frozenset[str] = PASSING,
+) -> Stability:
+    """Run *files* ``runs`` times; a test is stable only when it was *green* every time."""
     seen: dict[str, int] = {}
     for _ in range(runs):
         result = runner.run(files)
         for outcome in result.outcomes:
-            if outcome.status in PASSING:
+            if outcome.status in green:
                 seen[outcome.nodeid] = seen.get(outcome.nodeid, 0) + 1
             else:
                 seen.setdefault(outcome.nodeid, 0)

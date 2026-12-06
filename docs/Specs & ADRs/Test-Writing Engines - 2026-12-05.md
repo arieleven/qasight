@@ -52,6 +52,19 @@ Close published work: arXiv 2606.08588 (BugsInPy tests with the bug diff given, 
 
 `probe.py` builds the brief from the code with `ast` and no model: options and required inputs with odd values, pairs of options read together in one condition or expression first (then the rest, two options at a time; all-pairs rows that change many at once were rejected because one rejected value hides the pair), matched literals, machine constants, raised errors; ruff's PT011/PT012/PT017 (every exception type needs `match=`) flag weak raises. `--probe` adds it to any engine. It was shaped on the tune bugs only; the held-out `black` bugs decide whether it works.
 
+## Pynguin inside each task's image (2026-12-06)
+
+Pynguin crashed on 10 of 12 tune bugs because it ran on the host's 3.12 while tqdm needs 3.6 and thefuck 3.7, then was marked not applicable below 3.10. It imports the module and works on its bytecode, so it must run on a Python the project runs on. Its PyPI `requires_python`: 0.18 and later need 3.10+, 0.1 to 0.17 need 3.8+, and no release runs on 3.6 or 3.7. `bench/pynguin_docker.py` gives every Docker task a fair try:
+
+- `image` mode (3.8+): a venv with `--system-site-packages` inside the task's own image, so Pynguin sees the pinned packages without changing them. 0.17.0 on 3.8 and 3.9 (its time flag is `--budget`), the latest on 3.10+.
+- `side` mode (3.6, 3.7, or forced): a Python 3.10 image with the latest Pynguin, the project's install requirements and the task image's packages unpinned. The tests are scored in the task's image like every other engine's.
+- In `auto` mode a 3.8 or 3.9 project that gets no tests in its own image tries the side image too; the row keeps the first try under `pynguin_first_try`. A crash in Pynguin's type-hint reading is retried once with `--type_inference_strategy NONE`.
+- Pynguin writes its tests only at the end, so a hang leaves nothing. The hard stop is 4x the search time plus 300 s; 0.18+ also gets `--maximum-mutation-time` at 2x the search time, which bounds the assertion step.
+- Both images are committed once (`<task image>-pynguin`, `-pynguin-py3.10`). Each row records `pynguin_mode`, `pynguin_python`, `pynguin_spec` and `pynguin_version` in `meta`; `test-bench run --pynguin-mode auto|image|side` and `--pynguin-seconds` (default 60) set them.
+- Fault detection now counts a strict xfail as green: Pynguin writes every expected exception as `@pytest.mark.xfail(strict=True)`, which passes when the call raises and fails (xpass) when the buggy code no longer raises. Before, those tests never counted as stable.
+- Host runs (`write-tests --engine pynguin`, the shop suite) keep the not-applicable check below 3.10. A package's `__init__.py` is passed as the package name.
+- First tries in the cloud: thefuck-1 ran on 3.10 (one test). black-1 crashed 0.17 (black's click entry point read Pynguin's own arguments, then "Bug in Pynguin!") and 0.48 on 3.10 (bytecode stack size). PySnooper-1 hung 0.17 and fails to import on 3.10 (`collections.Mapping`). tqdm-1 deadlocks: a tqdm bar's `__del__` takes tqdm's lock inside Pynguin's own logging while tqdm's monitor thread holds it. These are Pynguin's limits on old code, not setup faults.
+
 ## Next
 
 - Run the engines on the checked BugsInPy tune bugs (on the Mac, after asking: model runs share the plan's usage limit).
