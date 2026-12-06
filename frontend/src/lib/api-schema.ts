@@ -5069,7 +5069,7 @@ export interface components {
         /** WriteTestsEngineRequest */
         WriteTestsEngineRequest: {
             /** Engine */
-            engine?: ("claude-code" | "qasight" | "coverup" | "pynguin" | "default" | "") | null;
+            engine?: ("claude-code" | "qasight" | "coverup" | "pynguin" | "hypothesis" | "default" | "") | null;
             /** Probe */
             probe?: boolean | null;
         };

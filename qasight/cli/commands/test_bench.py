@@ -220,7 +220,7 @@ def run(  # noqa: PLR0913 - one option per knob
     solver: str = typer.Option(
         "qasight",
         "--solver",
-        help="qasight, claude-code, coverup, pynguin, gold, or saved (rescore --from).",
+        help="qasight, claude-code, coverup, pynguin, hypothesis, gold, or saved (rescore --from).",
     ),
     saved: Path = typer.Option(
         None, "--from", help="saved: a results folder whose kept tests are scored again."
@@ -255,6 +255,12 @@ def run(  # noqa: PLR0913 - one option per knob
     probe: bool = typer.Option(
         False, "--probe", help="qasight and claude-code: add the probe step (label +probe)."
     ),
+    properties: bool = typer.Option(
+        False,
+        "--properties",
+        help="claude-code: add a pass where Claude writes Hypothesis property tests "
+        "(label +properties).",
+    ),
     out: Path = typer.Option(Path("bench-results"), "--out", help="Results folder."),
     json_out: bool = typer.Option(False, "--json", help="Machine-readable output."),
 ) -> None:
@@ -273,6 +279,8 @@ def run(  # noqa: PLR0913 - one option per knob
         raise _fail(f"pick a solver: {', '.join(SOLVERS)}", as_json)
     if pynguin_mode not in ("auto", "image", "side"):
         raise _fail("--pynguin-mode must be auto, image or side", as_json)
+    if properties and solver != "claude-code":
+        raise _fail("--properties works with --solver claude-code", as_json)
     suite = _suite(suite_name)
     try:
         frozen = splits.load(suite.name)
@@ -345,6 +353,7 @@ def run(  # noqa: PLR0913 - one option per knob
         coverup=coverup,
         drafts=drafts,
         probe=probe,
+        properties=properties,
         agent_model=label if solver in ("claude-code", "coverup") else "",
         mutation=not no_mutation,
         assess=not no_assess,
@@ -369,7 +378,9 @@ def run(  # noqa: PLR0913 - one option per knob
             {
                 "suite": suite.name,
                 "score_version": version,
-                "solver": (f"{solver}:{label}" if label else solver) + ("+probe" if probe else ""),
+                "solver": (f"{solver}:{label}" if label else solver)
+                + ("+probe" if probe else "")
+                + ("+properties" if properties else ""),
                 "level": level,
                 "tasks": len(tasks),
                 "dir": str(run_dir),

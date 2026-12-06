@@ -133,10 +133,12 @@ mcp = [
 docs = [
     "mkdocs-material>=9.7.7,<10",
 ]
-# qasight test-bench: outside benchmarks through Inspect AI, scored with mutmut.
+# qasight test-bench: outside benchmarks through Inspect AI, scored with mutmut;
+# Hypothesis' ghostwriter is the `hypothesis` test-writing engine.
 bench = [
     "inspect-ai>=0.3.295",
     "mutmut>=3.10.0",
+    "hypothesis[cli]>=6.100.0",
 ]
 dev = [
     "import-linter>=2.0",

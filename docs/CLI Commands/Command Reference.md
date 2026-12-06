@@ -1116,6 +1116,7 @@ Writes a pytest file for one Python file with the engine you pick, like Code qua
 | `qasight` | The staged pipeline below (levels, mixes, planted bugs, curve) | A model: Claude Code login or `qasight ai setup` |
 | `coverup` | [CoverUp](https://github.com/plasma-umass/coverup), coverage-guided LLM test generation, into `tests/test_coverup_*.py` | `pip install coverup` and its own `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`; never run on the plan login |
 | `pynguin` | [Pynguin](https://github.com/se2p/pynguin), search-based generation with no model | `pip install pynguin` (Python 3.10+); it imports your code, so run it isolated |
+| `hypothesis` | [Hypothesis' ghostwriter](https://hypothesis.readthedocs.io/en/latest/ghostwriter.html), a property test per public function with no model, into `tests/test_<name>_hypothesis.py`. Tests that fail on the current code are taken out and listed under `failing_on_current` (a crash on some input: a bug, or input the code rejects by design) | `pip install 'hypothesis[cli]'` in the project's Python (`--python`); it imports your code |
 
 Default: `--engine` > `QASIGHT_WRITE_TESTS_ENGINE` (or `settings: {write_tests: {engine}}` in `qasight.yaml`) > `qasight` when a pipeline-only option is given (`--quality`, `--steps`, `--drafts`, `--rounds`) > the engine picked in **Settings → Test writing** > `claude-code`. `qasight write-tests --engines` lists the engines, whether each can run here, and which engine and probe setting a run would use and why. Another engine's run gets the same `--assess` score, `score_version` and `written` fingerprints, and is recorded, but stays off the level curve (it has no levels); `--model` passes the model to Claude Code or CoverUp. Exit `3` when the engine can't run or writes nothing.
 
@@ -1124,6 +1125,8 @@ The `qasight` engine is a staged pipeline that scores the tests against planted 
 ```bash
 qasight write-tests src/shop/cart.py                     # Claude Code agent (the default engine)
 qasight write-tests src/shop/cart.py --engine pynguin    # no model; or coverup with its own API key
+qasight write-tests src/shop/cart.py --engine hypothesis # property tests, no model
+qasight write-tests src/shop/cart.py --properties        # Claude Code, then a Hypothesis property pass
 qasight write-tests src/shop/cart.py --engine qasight    # pipeline, level from the curve's default, else review
 qasight write-tests src/shop/cart.py -q write --drafts 3 # three drafts merged without a model
 qasight write-tests src/shop/cart.py --quality raise-bar # one run gives every level's point
@@ -1155,8 +1158,9 @@ qasight write-tests --curve --model sonnet               # one model's curve
 | `--no-assess` | Skip the whole-suite assessment at each level end |
 | `--rounds N` | `raise-bar`: rounds of the loop at most (default 4) |
 | `--probe` / `--no-probe` | Default: `QASIGHT_WRITE_TESTS_PROBE` (or `settings: {write_tests: {probe}}`) > the probe switch in Settings → Test writing > off. Add the probe step, with any engine: read the target with `ast` for the inputs writers skip (each option's odd values alone, pairs of options the code reads together first, near-miss negatives for the literals it matches, machine constants such as `os.pathsep` to patch, `match=` for every `pytest.raises`) and ask for tests covering them. In the pipeline it runs after the trust checks and is in no level, so the curve keeps its meaning; Claude Code gets it as a second pass. ruff's PT011/PT012/PT017 findings are fixed in the same pass. From the [missed-bug study](../Specs%20&%20ADRs/Test-Writing%20Engines%20-%202026-12-05.md) |
+| `--properties` | `claude-code` engine: a further pass where Claude adds Hypothesis property tests (round trips, invariants, agreement with a simpler computation, odd values, options drawn together), starting from the ghostwriter's skeleton. Every `@given` test is pinned to derandomized settings with no example database, so it finds the same inputs each run. Needs `hypothesis[cli]` in the project's Python; without it the pass is skipped and noted |
 | `--drafts N` | The write step asks for N drafts (1 to 8, default 1) and merges them without a model: imports once, the first helper of a name, every test (a clashing name gets `_d<N>`). Testuary's first phase |
-| `--engine` | `claude-code`, `qasight`, `coverup` or `pynguin`; see the table above |
+| `--engine` | `claude-code`, `qasight`, `coverup`, `pynguin` or `hypothesis`; see the table above |
 | `--engines` | List the engines with a readiness check and the engine and probe a run would use (and why); no model call |
 | `--no-stop-early` | Run the second round even when no planted bug is left to catch |
 | `--no-judge` | Skip the no-op check: by default one model call at the end names the uncaught held-out planted bugs that change no result (with a reason each), and they leave the score |
@@ -1182,6 +1186,8 @@ qasight test-bench check bugsinpy --limit 20       # developer tests, no model: 
 qasight test-bench split bugsinpy                  # the frozen tune and held-out projects
 qasight test-bench run bugsinpy --model haiku --quality review --limit 10
 qasight test-bench run bugsinpy --solver pynguin   # the no-model baseline
+qasight test-bench run bugsinpy --solver hypothesis # property tests, no model
+qasight test-bench run bugsinpy --solver claude-code --model sonnet --properties
 qasight test-bench run bugsinpy --solver claude-code --model sonnet   # plain Claude Code agent
 qasight test-bench run bugsinpy --solver saved --from bench-results/bugsinpy-tune-claude-code-...  # rescore, no model
 qasight test-bench run bugsinpy --split holdout --model haiku+sonnet   # counted look
@@ -1194,8 +1200,9 @@ qasight test-bench kept                            # write-tests tests still in 
 | `check SUITE [--id ID] [--limit N] [--split tune\|holdout\|all] [--all]` | Runs each task's developer test with no model, on the tune side by default. `--limit` (here and in `run`) takes tasks from each project in turn, so a sample isn't one project. Tasks that pass join the checked list in `~/.cache/qasight/bench/<suite>-validated.json` (`QASIGHT_BENCH_CACHE`). Exit `1` when none pass |
 | `split SUITE [--freeze] [--dir]` | Shows the frozen split. `--freeze` draws it once, whole projects per side, about 30% held out, and refuses to redraw |
 | `run SUITE --split tune\|holdout` | Default `tune`. `holdout` is logged per score version; after 3 looks it needs `--extra-look` |
-| `--solver qasight\|claude-code\|coverup\|pynguin\|gold\|saved` | `saved --from RUN_FOLDER` scores one earlier run's kept tests again with no model call, so an old run gains today's metrics. Every `write-tests` engine: our pipeline (`--quality`, `--model`, `--provider`, `--drafts` as in `write-tests`), the Claude Code agent (`--model`), CoverUp (`--coverup PATH`, `--model`, its own API key), Pynguin (`--pynguin PATH` on the host, the task image on Docker tasks), or the developers' tests as the ceiling. Rows are labelled `solver:model` |
+| `--solver qasight\|claude-code\|coverup\|pynguin\|hypothesis\|gold\|saved` | `saved --from RUN_FOLDER` scores one earlier run's kept tests again with no model call, so an old run gains today's metrics. Every `write-tests` engine: our pipeline (`--quality`, `--model`, `--provider`, `--drafts` as in `write-tests`), the Claude Code agent (`--model`), CoverUp (`--coverup PATH`, `--model`, its own API key), Pynguin (`--pynguin PATH` on the host, the task image on Docker tasks), Hypothesis' ghostwriter (installed into the task's environment when missing), or the developers' tests as the ceiling. Rows are labelled `solver:model` |
 | `--probe` | `qasight` and `claude-code` solvers: add the probe step (rows labelled `+probe`) |
+| `--properties` | `claude-code` solver: add the Hypothesis property pass (rows labelled `+properties`) |
 | `--id`, `--limit`, `--epochs` | Pick tasks (must be in the split), cap them, repeat each one |
 | `--unchecked` | Also run tasks that never passed `check` (not for reporting) |
 | `--no-mutation`, `--no-assess` | Skip mutmut, or skip our overall score. Projects older than Python 3.10 get mutmut 2.5.1 (through `uvx`, or `QASIGHT_MUTMUT2`), which runs the tests as a command, so it works inside a BugsInPy container; its score is reported as tool `mutmut2` and never averaged with mutmut 3's. Tests that fail on the fixed code (a writer's doubts) are left out of the mutation run, which needs a green suite, and listed under `deselected`; `report` says how many tasks a mutation mean covers. On a Docker task (BugsInPy), Pynguin runs inside the task's own image (0.17.0 on 3.8 and 3.9, the latest on 3.10+) or, for 3.6 and 3.7 where no release runs, in a Python 3.10 side image whose tests are scored in the task image; a strict xfail (Pynguin's expected exception) counts as green on the fixed code. Elsewhere it is marked not applicable below Python 3.10 |

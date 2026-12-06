@@ -1789,7 +1789,9 @@ class WriteTestsEngineResponse(ApiModel):
 
 class WriteTestsEngineRequest(ApiModel):
     # "" or "default" clears the pick (claude-code); left as it is when omitted.
-    engine: Literal["claude-code", "qasight", "coverup", "pynguin", "default", ""] | None = None
+    engine: (
+        Literal["claude-code", "qasight", "coverup", "pynguin", "hypothesis", "default", ""] | None
+    ) = None
     probe: bool | None = None
 
 

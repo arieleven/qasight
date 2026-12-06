@@ -565,7 +565,13 @@ def test_api_engine_pick(monkeypatch: pytest.MonkeyPatch) -> None:
 
     body = client.get("/api/v1/ai/test-writing/engine").json()
     assert body["selected"] == "claude-code" and body["selected_from"] == "default"
-    assert {e["id"] for e in body["engines"]} == {"claude-code", "qasight", "coverup", "pynguin"}
+    assert {e["id"] for e in body["engines"]} == {
+        "claude-code",
+        "qasight",
+        "coverup",
+        "pynguin",
+        "hypothesis",
+    }
     url = "/api/v1/ai/test-writing/engine"
     assert client.put(url, json={"engine": "qasight"}).status_code == 401
 
@@ -983,7 +989,13 @@ def test_describe_engines(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TESTO_CLAUDE_CLI", "/nowhere/claude")
     settings = AiIntegrationSettings(test_writing_engine="qasight", test_writing_probe=True)
     data = engines.describe(settings, env={})
-    assert [e["id"] for e in data["engines"]] == ["claude-code", "qasight", "coverup", "pynguin"]
+    assert [e["id"] for e in data["engines"]] == [
+        "claude-code",
+        "qasight",
+        "coverup",
+        "pynguin",
+        "hypothesis",
+    ]
     by_id = {e["id"]: e for e in data["engines"]}
     assert by_id["qasight"]["ready"] and not by_id["coverup"]["ready"]
     assert "coverup" in by_id["coverup"]["not_ready_reason"]
