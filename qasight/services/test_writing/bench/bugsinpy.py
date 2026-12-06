@@ -191,6 +191,21 @@ def test_requirements(root: Path) -> list[str]:
 _PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==(\d+)\.(\d+)(?:\.(\d+))?(\S*)$")
 
 
+# Major releases that came after every BugsInPy fix (the newest is from 2020) and dropped
+# what those projects need: Cython 3 (2023) won't build spacy's old .pyx files.
+_NEWER_THAN_BUGSINPY: Final[dict[str, str]] = {"cython": "<3"}
+
+
+def cap_newer(line: str) -> str:
+    """Bound an open range below a major release no BugsInPy project could have used."""
+    name = re.split(r"[\[<>=!~;\s]", line.strip(), maxsplit=1)[0]
+    cap = _NEWER_THAN_BUGSINPY.get(name.lower())
+    if not cap or "==" in line or "<" in line or ";" in line:
+        return line
+    spec = line.strip()[len(name) :].strip()
+    return f"{name}{spec + ',' if spec else ''}{cap}"
+
+
 def pin_fallbacks(line: str) -> list[str]:
     """Nearest stand-ins for an exact pin the index no longer serves.
 
@@ -208,6 +223,9 @@ def pin_fallbacks(line: str) -> list[str]:
     return [*found, f"{name}~={major}.{minor}.0"]
 
 
+# --prefer-binary: a range (spacy's ``preshed>=3.0.2,<3.1.0``) takes the newest release
+# with a wheel, not a newer sdist whose build pulls today's Cython and fails.
+_FROZEN_PIP: Final[str] = "python -m pip install -q --no-deps --prefer-binary"
 _MAX_DROPS: Final[int] = 12
 _RESOLVE_S: Final[int] = 300
 _BLOCKER = re.compile(
@@ -228,8 +246,17 @@ def blocking_pin(message: str, lines: list[str]) -> str | None:
     return None
 
 
-def gold_node_ids(run_test: str) -> list[str]:
-    """run_test.sh lines -> pytest node ids (unittest dotted names converted)."""
+_TEST_MODULE = re.compile(r"^tests?$|^test|_tests?$")
+
+
+def gold_node_ids(run_test: str, root: Path | None = None) -> list[str]:
+    """run_test.sh lines -> pytest node ids (unittest dotted names converted).
+
+    A dotted name is cut where the module ends: at a file that exists under *root*
+    when given, else at the last part named like a test module (``test_x``,
+    ``websocket_test``), so ``tornado.test.websocket_test.WebSocketTest.test_nodelay``
+    becomes ``tornado/test/websocket_test.py::WebSocketTest::test_nodelay``.
+    """
     ids = []
     for line in run_test.splitlines():
         words = line.split()
@@ -241,13 +268,14 @@ def gold_node_ids(run_test: str) -> list[str]:
                     continue
                 parts = word.split(".")
                 # tests.test_black.BlackTestCase.test_x -> tests/test_black.py::BlackTestCase::test_x
-                for cut in range(len(parts), 0, -1):
-                    if parts[cut - 1].startswith("test"):
-                        module = "/".join(parts[:cut]) + ".py"
-                        rest = parts[cut:]
-                        if rest:
-                            ids.append("::".join([module, *rest]))
-                            break
+                cuts = [c for c in range(len(parts) - 1, 0, -1)]
+                found = [
+                    c for c in cuts if root and (root / ("/".join(parts[:c]) + ".py")).is_file()
+                ]
+                found = found or [c for c in cuts if _TEST_MODULE.search(parts[c - 1])]
+                if found:
+                    cut = found[0]
+                    ids.append("::".join(["/".join(parts[:cut]) + ".py", *parts[cut:]]))
         else:
             ids += [w for w in words if "::" in w or w.endswith(".py")]
     # unittest runs any method it is named (scrapy-1 names a helper, ``_get_spiderargs``);
@@ -427,12 +455,12 @@ class BugsInPySuite:
         what is left goes one line at a time, as before.
         """
         req = root.parent / "requirements.txt"
-        left = list(lines)
+        left = [cap_newer(line) for line in lines]
         dropped: list[str] = []
         for _ in range(_MAX_DROPS):
             req.write_text("\n".join(left) + "\n", encoding="utf-8")
             code, output = docker_env.exec_output(
-                name, f"python -m pip install -q --no-deps -r {shlex.quote(str(req))}", workdir=root
+                name, f"{_FROZEN_PIP} -r {shlex.quote(str(req))}", workdir=root
             )
             if code == 0:
                 left = []
@@ -447,8 +475,7 @@ class BugsInPySuite:
             tries = [line, *pin_fallbacks(line)] if line in dropped else [line]
             docker_env.exec_in(
                 name,
-                " || ".join("python -m pip install -q --no-deps " + shlex.quote(t) for t in tries)
-                + " || true",
+                " || ".join(f"{_FROZEN_PIP} " + shlex.quote(t) for t in tries) + " || true",
                 workdir=root,
             )
 
@@ -612,7 +639,7 @@ class BugsInPySuite:
                     buggy_files=buggy_files,
                     fixed_files=fixed_files,
                     gold_tests=gold,
-                    gold_test_ids=gold_node_ids(read_any(bug / "run_test.sh")),
+                    gold_test_ids=gold_node_ids(read_any(bug / "run_test.sh"), root),
                     # Same flags for every project: its addopts may need plugins we skip.
                     # One token: pytest < 3.3 reads ``-o`` as nargs="*", so a separate
                     # value would swallow the test paths that follow it. pytest-cov is

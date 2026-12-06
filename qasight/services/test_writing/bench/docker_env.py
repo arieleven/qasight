@@ -89,7 +89,11 @@ def write_wrapper(folder: Path, container: str) -> Path:
     passes = " ".join(f"-e {name}" for name in PASS_ENV)
     script = folder / "python"
     script.write_text(
-        f'#!/bin/sh\nexec docker exec -i -w "$PWD" {passes} {shlex.quote(container)} python "$@"\n',
+        # Through a shell, so python has a parent process inside the container: code that
+        # asks for it (thefuck reads its shell from ``Process().parent().name()``) breaks
+        # when ``docker exec`` starts python directly with no parent.
+        f'#!/bin/sh\nexec docker exec -i -w "$PWD" {passes} {shlex.quote(container)} '
+        """sh -c 'python "$@"' python "$@"\n""",
         encoding="utf-8",
     )
     script.chmod(script.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
