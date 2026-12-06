@@ -1750,6 +1750,49 @@ class WriteTestsCurveResponse(ApiModel):
     score_parts: list[WriteTestsScorePart] = Field(default_factory=list)
 
 
+class WriteTestsEngineInfo(ApiModel):
+    """One engine ``qasight write-tests --engine`` can run, and whether it can run here."""
+
+    id: str
+    name: str
+    tagline: str
+    needs: str
+    uses_model: bool
+    license: str
+    url: str
+    ready: bool
+    not_ready_reason: str | None = None
+
+
+class WriteTestsEngineResponse(ApiModel):
+    """The engines, the one ``qasight write-tests`` runs with no ``--engine``, and the probe switch.
+
+    ``selected_from`` says why: ``--engine``'s environment variable, the UI, or the default.
+    ``command`` is the CLI line the picked settings stand for.
+    """
+
+    engines: list[WriteTestsEngineInfo]
+    selected: str
+    selected_from: str
+    saved: str | None = None
+    probe: bool
+    probe_from: str
+    command: str
+    env_var: str
+    probe_env_var: str
+    # The environment or qasight.yaml decides, so a pick in the UI changes nothing.
+    engine_overridden: bool = False
+    probe_overridden: bool = False
+    # The same settings as a qasight.yaml ``settings:`` block.
+    yaml: str = ""
+
+
+class WriteTestsEngineRequest(ApiModel):
+    # "" or "default" clears the pick (claude-code); left as it is when omitted.
+    engine: Literal["claude-code", "qasight", "coverup", "pynguin", "default", ""] | None = None
+    probe: bool | None = None
+
+
 class WriteTestsLevelRequest(ApiModel):
     level: Literal["write", "review", "bug-hunt", "raise-bar", "quick", "balanced", "max"]
     # The model to write with ("" = the provider's own); left as it is when omitted.

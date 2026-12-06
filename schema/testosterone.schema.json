@@ -210,6 +210,14 @@
             "quality": {
               "type": "string",
               "description": "Default level of `qasight write-tests`: write, review or bug-hunt (or the first names quick, balanced, max). Overridden by TESTO_WRITE_TESTS_QUALITY."
+            },
+            "engine": {
+              "type": "string",
+              "description": "Default engine of `qasight write-tests`: claude-code, qasight, coverup or pynguin. Overridden by TESTO_WRITE_TESTS_ENGINE."
+            },
+            "probe": {
+              "type": "boolean",
+              "description": "Add the probe pass to every `qasight write-tests` run (odd values, option pairs). Overridden by TESTO_WRITE_TESTS_PROBE."
             }
           },
           "additionalProperties": false

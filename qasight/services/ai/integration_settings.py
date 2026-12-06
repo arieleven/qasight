@@ -44,6 +44,12 @@ class AiIntegrationSettings:
     test_writing_level: str = ""
     # The model picked with it ("" = the provider's own); used when no --model is given.
     test_writing_model: str = ""
+    # The engine picked in the UI ("" = none: claude-code); used when neither --engine
+    # nor QASIGHT_WRITE_TESTS_ENGINE names one.
+    test_writing_engine: str = ""
+    # The probe switch in the UI; used when neither --probe/--no-probe nor
+    # QASIGHT_WRITE_TESTS_PROBE says.
+    test_writing_probe: bool = False
     runtime_api_key: str | None = None
 
     def to_provider_config(self) -> AiProviderConfig:
