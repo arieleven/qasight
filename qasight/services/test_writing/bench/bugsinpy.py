@@ -192,17 +192,21 @@ _PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==(\d+)\.(\d+)(?:\.(\d+))?(\S*)
 
 # Major releases that came after every BugsInPy fix (the newest is from 2020) and dropped
 # what those projects need: Cython 3 (2023) won't build spacy's old .pyx files.
-_NEWER_THAN_BUGSINPY: Final[dict[str, str]] = {"cython": "<3"}
+# Major releases after BugsInPy's projects that break them when a range is left open:
+# Cython 3 (spacy's C build), importlib_metadata 5 (dropped the dict-like
+# ``entry_points()`` spacy reads).
+_NEWER_THAN_BUGSINPY: Final[dict[str, str]] = {"cython": "<3", "importlib-metadata": "<5"}
 
 
 def cap_newer(line: str) -> str:
     """Bound an open range below a major release no BugsInPy project could have used."""
-    name = re.split(r"[\[<>=!~;\s]", line.strip(), maxsplit=1)[0]
-    cap = _NEWER_THAN_BUGSINPY.get(name.lower())
-    if not cap or "==" in line or "<" in line or ";" in line:
+    req, sep, marker = line.partition(";")
+    name = re.split(r"[\[<>=!~\s]", req.strip(), maxsplit=1)[0]
+    cap = _NEWER_THAN_BUGSINPY.get(re.sub(r"[-_.]+", "-", name).lower())
+    if not cap or "==" in req or "<" in req:
         return line
-    spec = line.strip()[len(name) :].strip()
-    return f"{name}{spec + ',' if spec else ''}{cap}"
+    spec = req.strip()[len(name) :].strip()
+    return f"{name}{spec + ',' if spec else ''}{cap}" + (f"; {marker.strip()}" if sep else "")
 
 
 _CHECK_MISSING = re.compile(

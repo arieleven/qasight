@@ -729,6 +729,10 @@ def test_missing_from_pip_check_and_cython_cap():
     assert bugsinpy.cap_newer("cython>=0.25") == "cython>=0.25,<3"
     assert bugsinpy.cap_newer("Cython==0.29.21") == "Cython==0.29.21"
     assert bugsinpy.cap_newer("six") == "six"
+    assert (
+        bugsinpy.cap_newer('importlib_metadata>=0.20; python_version < "3.8"')
+        == 'importlib_metadata>=0.20,<5; python_version < "3.8"'
+    )
 
 
 def test_env_flag_keeps_new_gcc_warnings_from_failing_old_c_builds() -> None:
