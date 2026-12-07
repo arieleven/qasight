@@ -741,4 +741,5 @@ def test_env_flag_keeps_new_gcc_warnings_from_failing_old_c_builds() -> None:
     flags = docker_env.env_flag()["CFLAGS"].split()
     # pandas builds with -Werror; gcc 12 flags its Cython output with array-bounds.
     assert "-Wno-error=array-bounds" in flags
-    assert all(f.startswith("-Wno-error=") for f in flags)
+    assert flags[0] == "-O0"
+    assert all(f.startswith("-Wno-error=") for f in flags[1:])

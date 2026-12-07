@@ -171,7 +171,9 @@ _OLD_C_WARNINGS: Final[tuple[str, ...]] = (
     "discarded-qualifiers", "incompatible-pointer-types", "int-conversion",
     "implicit-function-declaration", "cpp", "free-nonheap-object", "address",
 )  # fmt: skip
-OLD_C_FLAGS: Final[str] = " ".join(f"-Wno-error={w}" for w in _OLD_C_WARNINGS)
+# -O0 after Python's own -O3: an environment build is compiled once and its tests run
+# for seconds, so the optimiser only costs time (pandas' C build drops from ~20 minutes).
+OLD_C_FLAGS: Final[str] = " ".join(["-O0", *(f"-Wno-error={w}" for w in _OLD_C_WARNINGS)])
 
 
 def env_flag() -> dict[str, str]:
