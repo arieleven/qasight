@@ -1,7 +1,7 @@
 {
   "suite": "bugsinpy",
-  "checked": 394,
-  "ok": 374,
+  "checked": 500,
+  "ok": 477,
   "how": "qasight test-bench check bugsinpy --split all --all -j 4 --prune-images, cloud container (Linux x86_64, Docker), 2026-12-06",
   "tasks": {
     "PySnooper-1": {
@@ -894,70 +894,330 @@
       "why": null,
       "at": "2026-12-07T01:09:29+00:00"
     },
+    "pandas-100": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:40:13+00:00"
+    },
+    "pandas-101": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:41:26+00:00"
+    },
+    "pandas-102": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:43:15+00:00"
+    },
     "pandas-103": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T00:56:22+00:00"
+    },
+    "pandas-104": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:44:17+00:00"
+    },
+    "pandas-105": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:44:29+00:00"
+    },
+    "pandas-106": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:45:34+00:00"
+    },
+    "pandas-107": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:47:23+00:00"
+    },
+    "pandas-108": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:48:31+00:00"
+    },
+    "pandas-109": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:48:42+00:00"
     },
     "pandas-11": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T01:13:58+00:00"
     },
+    "pandas-110": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:50:12+00:00"
+    },
+    "pandas-111": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:51:54+00:00"
+    },
     "pandas-112": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T00:58:26+00:00"
+    },
+    "pandas-113": {
+      "ok": false,
+      "why": "gold test passes on the buggy code too",
+      "at": "2026-12-07T02:52:46+00:00"
     },
     "pandas-114": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T00:59:20+00:00"
     },
+    "pandas-115": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:52:57+00:00"
+    },
     "pandas-116": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T01:01:06+00:00"
+    },
+    "pandas-117": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:54:24+00:00"
+    },
+    "pandas-118": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:56:05+00:00"
+    },
+    "pandas-119": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:57:09+00:00"
     },
     "pandas-12": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T01:18:24+00:00"
     },
+    "pandas-120": {
+      "ok": false,
+      "why": "gold test fails on the fixed code: pandas/tests/groupby/test_categorical.py::test_series_groupby_on_2_categoricals_unobserved[ngroup-False], pandas/tests/groupby/test_categorical.py::test_series_groupby_on_2_categoricals_unobserved[ngroup-None], pandas/tests/groupby/test_categorical.py::test_series_groupby_on_2_categoricals_unobserved[ngroup-True]",
+      "at": "2026-12-07T02:57:18+00:00"
+    },
+    "pandas-121": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:58:36+00:00"
+    },
+    "pandas-122": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:00:16+00:00"
+    },
+    "pandas-123": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:01:21+00:00"
+    },
+    "pandas-124": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:01:28+00:00"
+    },
+    "pandas-125": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:02:42+00:00"
+    },
+    "pandas-126": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:04:23+00:00"
+    },
+    "pandas-127": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:05:33+00:00"
+    },
+    "pandas-128": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:05:39+00:00"
+    },
+    "pandas-129": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:06:52+00:00"
+    },
     "pandas-13": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T00:32:27+00:00"
+    },
+    "pandas-130": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:08:35+00:00"
+    },
+    "pandas-131": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:09:47+00:00"
+    },
+    "pandas-132": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:09:53+00:00"
     },
     "pandas-133": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T01:03:10+00:00"
     },
+    "pandas-134": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:11:06+00:00"
+    },
+    "pandas-135": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:12:41+00:00"
+    },
+    "pandas-136": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:13:54+00:00"
+    },
     "pandas-137": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T01:03:56+00:00"
+    },
+    "pandas-138": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:13:59+00:00"
+    },
+    "pandas-139": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:15:07+00:00"
     },
     "pandas-14": {
       "ok": false,
       "why": "gold test fails on the fixed code: pandas/tests/arithmetic/test_timedelta64.py::TestTimedeltaArraylikeAddSubOps::test_td64arr_add_offset_index[names0-DataFrame], pandas/tests/arithmetic/test_timedelta64.py::TestTimedeltaArraylikeAddSubOps::test_td64arr_add_offset_index[names1-DataFrame]",
       "at": "2026-12-07T01:23:23+00:00"
     },
+    "pandas-140": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:16:44+00:00"
+    },
+    "pandas-141": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:18:02+00:00"
+    },
+    "pandas-142": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:18:09+00:00"
+    },
+    "pandas-143": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:19:16+00:00"
+    },
+    "pandas-144": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:20:54+00:00"
+    },
+    "pandas-145": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:22:12+00:00"
+    },
     "pandas-146": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T01:05:37+00:00"
+    },
+    "pandas-147": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:22:18+00:00"
+    },
+    "pandas-148": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:23:21+00:00"
+    },
+    "pandas-149": {
+      "ok": false,
+      "why": "no test passed all runs on the fixed code",
+      "at": "2026-12-07T03:25:10+00:00"
     },
     "pandas-15": {
       "ok": false,
       "why": "gold test passes on the buggy code too",
       "at": "2026-12-07T01:23:09+00:00"
     },
+    "pandas-150": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:26:33+00:00"
+    },
+    "pandas-151": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:26:40+00:00"
+    },
+    "pandas-152": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:27:43+00:00"
+    },
+    "pandas-153": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:29:34+00:00"
+    },
+    "pandas-154": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:31:00+00:00"
+    },
     "pandas-155": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T01:08:17+00:00"
+    },
+    "pandas-156": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:31:08+00:00"
+    },
+    "pandas-157": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:32:04+00:00"
+    },
+    "pandas-158": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:33:53+00:00"
+    },
+    "pandas-159": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:35:27+00:00"
     },
     "pandas-16": {
       "ok": true,
@@ -973,6 +1233,46 @@
       "ok": true,
       "why": null,
       "at": "2026-12-07T01:10:24+00:00"
+    },
+    "pandas-162": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:35:37+00:00"
+    },
+    "pandas-163": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:36:30+00:00"
+    },
+    "pandas-164": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:38:15+00:00"
+    },
+    "pandas-165": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:39:48+00:00"
+    },
+    "pandas-166": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:39:56+00:00"
+    },
+    "pandas-167": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:40:46+00:00"
+    },
+    "pandas-168": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:42:27+00:00"
+    },
+    "pandas-169": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:43:58+00:00"
     },
     "pandas-17": {
       "ok": true,
@@ -1129,50 +1429,195 @@
       "why": null,
       "at": "2026-12-07T01:48:03+00:00"
     },
+    "pandas-45": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:52:45+00:00"
+    },
+    "pandas-46": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:52:53+00:00"
+    },
+    "pandas-47": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:53:00+00:00"
+    },
+    "pandas-48": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:53:06+00:00"
+    },
+    "pandas-49": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:57:33+00:00"
+    },
     "pandas-5": {
       "ok": false,
       "why": "gold test fails on the fixed code: pandas/tests/groupby/test_function.py::test_ops_not_as_index[ngroup], pandas/tests/groupby/test_function.py::test_ops_not_as_index[nth], pandas/tests/groupby/test_function.py::test_ops_not_as_index[size]",
       "at": "2026-12-07T00:46:13+00:00"
+    },
+    "pandas-50": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:57:38+00:00"
     },
     "pandas-51": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T00:42:20+00:00"
     },
+    "pandas-52": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:59:52+00:00"
+    },
+    "pandas-53": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:57:45+00:00"
+    },
     "pandas-54": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T00:46:36+00:00"
+    },
+    "pandas-55": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:02:18+00:00"
+    },
+    "pandas-56": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:02:25+00:00"
+    },
+    "pandas-57": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:02:35+00:00"
+    },
+    "pandas-58": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:04:45+00:00"
+    },
+    "pandas-59": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:07:08+00:00"
     },
     "pandas-6": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T00:50:56+00:00"
     },
+    "pandas-60": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:07:15+00:00"
+    },
     "pandas-61": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T00:45:36+00:00"
+    },
+    "pandas-62": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:06:21+00:00"
     },
     "pandas-63": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T00:45:45+00:00"
     },
+    "pandas-64": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:08:36+00:00"
+    },
+    "pandas-65": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:10:15+00:00"
+    },
+    "pandas-66": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:11:00+00:00"
+    },
+    "pandas-67": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:11:09+00:00"
+    },
     "pandas-68": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T00:49:12+00:00"
+    },
+    "pandas-69": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:12:47+00:00"
     },
     "pandas-7": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T00:55:31+00:00"
     },
+    "pandas-70": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:14:28+00:00"
+    },
+    "pandas-71": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:15:21+00:00"
+    },
     "pandas-72": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T00:49:50+00:00"
+    },
+    "pandas-73": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:15:27+00:00"
+    },
+    "pandas-74": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:17:09+00:00"
+    },
+    "pandas-75": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:19:07+00:00"
+    },
+    "pandas-76": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:19:52+00:00"
+    },
+    "pandas-77": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:20:04+00:00"
+    },
+    "pandas-78": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:21:24+00:00"
+    },
+    "pandas-79": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:23:12+00:00"
     },
     "pandas-8": {
       "ok": true,
@@ -1184,20 +1629,105 @@
       "why": null,
       "at": "2026-12-07T00:50:48+00:00"
     },
+    "pandas-81": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:23:58+00:00"
+    },
+    "pandas-82": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:24:05+00:00"
+    },
+    "pandas-83": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:25:27+00:00"
+    },
     "pandas-84": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T00:53:35+00:00"
+    },
+    "pandas-85": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:27:13+00:00"
+    },
+    "pandas-86": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:28:01+00:00"
+    },
+    "pandas-87": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:28:07+00:00"
+    },
+    "pandas-88": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:29:25+00:00"
+    },
+    "pandas-89": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:31:10+00:00"
     },
     "pandas-9": {
       "ok": true,
       "why": null,
       "at": "2026-12-07T01:04:50+00:00"
     },
+    "pandas-90": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:32:01+00:00"
+    },
+    "pandas-91": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:32:06+00:00"
+    },
+    "pandas-92": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:33:19+00:00"
+    },
     "pandas-93": {
       "ok": false,
       "why": "gold test passes on the buggy code too",
       "at": "2026-12-07T00:54:32+00:00"
+    },
+    "pandas-94": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:35:03+00:00"
+    },
+    "pandas-95": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:35:59+00:00"
+    },
+    "pandas-96": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:36:07+00:00"
+    },
+    "pandas-97": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:37:17+00:00"
+    },
+    "pandas-98": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:39:07+00:00"
+    },
+    "pandas-99": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:40:03+00:00"
     },
     "sanic-1": {
       "ok": true,

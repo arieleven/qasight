@@ -70,7 +70,7 @@ Published per-bug results we could reuse as a baseline were searched for first. 
 | keras | 44 | 43 | 1 | 40 |
 | luigi | 33 | 33 | 0 | 27 |
 | matplotlib | 30 | 28 | 2 | 26 |
-| pandas | 169 | 59 | 4 | 165 |
+| pandas | 169 | 162 | 7 | 165 |
 | PySnooper | 3 | 1 | 2 | 1 |
 | sanic | 5 | 3 | 2 | 5 |
 | scrapy | 40 | 35 | 5 | 38 |
@@ -79,7 +79,9 @@ Published per-bug results we could reuse as a baseline were searched for first. 
 | tornado | 16 | 16 | 0 | 16 |
 | tqdm | 9 | 9 | 0 | 9 |
 | youtube-dl | 43 | 43 | 0 | 43 |
-| **Total** | **500** | **374** | **20** | **476** |
+| **Total** | **500** | **477** | **23** | **476** |
+
+477 of 500 verified. Aguilar et al.'s CSVs also have 477 bugs that pass on fixed and fail on buggy, but not the same ones: we verify 15 they don't (6 luigi, 3 keras, 3 matplotlib), and they have 15 we don't (most are marked "yes" below).
 
 Bugs we couldn't reproduce, and why (left out of every split, never forced):
 
@@ -92,38 +94,42 @@ Bugs we couldn't reproduce, and why (left out of every split, never forced):
 | keras-15 | gold test passes on the buggy code too | no |
 | matplotlib-8 | no test passed all runs on the fixed code | yes |
 | matplotlib-18 | no test passed all runs on the fixed code | no |
-| pandas-5 | gold test fails on the fixed code: pandas/tests/groupby/test_function.py::test_ops_not_as_index[ngroup], pandas/tests/groupby/test_function.py::test_ops_not_as_ | yes |
-| pandas-14 | gold test fails on the fixed code: pandas/tests/arithmetic/test_timedelta64.py::TestTimedeltaArraylikeAddSubOps::test_td64arr_add_offset_index[names0-DataFrame] | yes |
+| pandas-5 | gold test fails on the fixed code: `test_ops_not_as_index[ngroup]` and similar cases (every listed case must pass on fixed) | yes |
+| pandas-14 | gold test fails on the fixed code: `TestTimedeltaArraylikeAddSubOps::test_td64arr_add_offset_index[names0-DataFrame]` and similar cases (every listed case must pass on fixed) | yes |
 | pandas-15 | gold test passes on the buggy code too | no |
 | pandas-93 | gold test passes on the buggy code too | no |
+| pandas-113 | gold test passes on the buggy code too | yes |
+| pandas-120 | gold test fails on the fixed code: `test_series_groupby_on_2_categoricals_unobserved[ngroup-False]` and similar cases (every listed case must pass on fixed) | yes |
+| pandas-149 | no test passed all runs on the fixed code | no |
 | PySnooper-1 | gold test passes on the buggy code too | no |
 | PySnooper-2 | no test passed all runs on the fixed code | no |
 | sanic-2 | gold test passes on the buggy code too | yes |
-| sanic-4 | tests did not run: ModuleNotFoundError: No module named 'requests_async' | yes |
+| sanic-4 | requests-async 0.5.0, which it pins, was removed from PyPI | yes |
 | scrapy-1 | no test passed all runs on the fixed code | yes |
 | scrapy-7 | gold test passes on the buggy code too | yes |
 | scrapy-11 | gold test passes on the buggy code too | no |
-| scrapy-26 | gold test is in a package __init__.py, which pytest 5.4 cannot select by id | yes |
+| scrapy-26 | gold test is in a package `__init__.py`, which pytest 5.4 cannot select by id | yes |
 | scrapy-36 | no test passed all runs on the fixed code | yes |
 
-The frozen split (`bench/splits/bugsinpy.json`, digest `c8690cfe6fe5`): **216 tune, 158 held out, 0 in the reserve**, 126 left out (not reproduced, or not checked). Held out whole: black, cookiecutter, httpie, scrapy. Every other project with at least two checked bugs is split 30/70 (capped at 20 held out); PySnooper's one checked bug is in tune.
+The frozen split (`bench/splits/bugsinpy.json`, digest `818b51018e1d`): **288 tune, 160 held out, 29 in the reserve**, 23 left out (not reproduced, or not checked). Held out whole: black, cookiecutter, httpie, scrapy. Every other project with at least two checked bugs is split 30/70 (capped at 20 held out); PySnooper's one checked bug is in tune. Only pandas hits the cap: 113 tune, 20 held out, and the other 29 of its 30% in the reserve. Held out per project: scrapy 35, black 22, pandas 20, keras 13, youtube-dl 13, luigi 10, thefuck 10, matplotlib 8, and 5 or fewer for the rest.
+
+### Cost of an AI engine run
+
+From the first comparison (12 tune bugs, API-equivalent prices on the plan login), scaled to the 477 checked bugs:
+
+| Engine | Per bug | Whole checked set (477) | Held-out look (160) | Tune (288) |
+|---|---:|---:|---:|---:|
+| Claude Code, Haiku | $0.027 | $13 | $4 | $8 |
+| Claude Code, Sonnet | $0.225 | $107 | $36 | $65 |
+| qasight review level, Haiku | $0.107 | $51 | $17 | $31 |
+| qasight bug-hunt, Haiku + Sonnet | $0.835 | $398 | $134 | $240 |
+
+Time matters as much as money: the qasight review level took about 12 minutes a bug, so the whole set would take about 95 hours on one machine. AI runs on this set are Taltal's call (plan limits); model-free engines (Pynguin, Hypothesis) can run in the cloud.
 
 ## Consequences
 
-- An AI engine run on the whole checked set is expensive. From the first comparison (12 tune bugs, API-equivalent prices on the plan login; the qasight review level took 2 h 20 min for 12 bugs, about 12 minutes a bug), at 374 bugs:
-
-| Engine | Per bug | Whole checked set (374) | Held-out look (158) | Tune (216) |
-|---|---:|---:|---:|---:|
-| Claude Code, Haiku | $0.027 | $10 | $4 | $6 |
-| Claude Code, Sonnet | $0.225 | $84 | $36 | $49 |
-| qasight review level, Haiku | $0.107 | $40 | $17 | $23 |
-| qasight bug-hunt, Haiku + Sonnet | $0.835 | $312 | $132 | $180 |
-
-Running time matters as much as money: the qasight review level at 12 minutes a bug would take about 75 hours on one machine for the whole set
-
-  AI runs on this set are Taltal's call (plan limits); model-free engines (Pynguin, Hypothesis) can run in the cloud.
 - **black is no longer pristine.** It had held-out looks on 2026-12-06 (Claude Code Sonnet with and without the probe). It stays held out, but the untouched number is the rest of the held-out set and the reserve.
 - The old split (whole projects, 157 tune / 72 held out of the 229 default bugs) is replaced; its looks log stays, and looks keep counting per score version.
 - Running the check again needs Docker; in the cloud container Docker Hub rate-limits pulls, so dockerd uses `mirror.gcr.io` and `QASIGHT_BENCH_DOCKER_ARGS` passes `--network host`, the proxy and its CA bundle. With 4 CPUs, `check -j 4 --prune-images` does about 3 light bugs a minute; a pandas bug takes about 5 minutes (its C build).
-- Bugs that fail stay failed with their reason in the checked list; none is forced or patched by hand. Of the ones Aguilar et al. reproduced and we didn't, the causes are: a fix that also changed test data (ansible-16), a locale the buggy code only fails under (cookiecutter-1), a gold test pytest 5.4 can't select (scrapy-26), a release removed from PyPI (sanic-4), and lint plugins in scrapy's conftest (scrapy-1, scrapy-36).
+- Bugs that fail stay failed with their reason in the checked list; none is forced or patched by hand. Of the ones Aguilar et al. reproduced and we didn't, the causes are: a fix that also changed test data (ansible-16), a locale the buggy code only fails under (cookiecutter-1), a gold test pytest 5.4 can't select (scrapy-26), a release removed from PyPI (sanic-4), lint plugins in scrapy's conftest (scrapy-1, scrapy-36), and a stricter rule: every bug-revealing case BugsInPy lists must pass on the fixed code, where a few parametrised pandas cases fail in today's environment (pandas-5, -14, -120).
 - Environment images built before this change don't get the new dependency handling until they are rebuilt (`docker rmi qasight-bench/bugsinpy:<task>`).
