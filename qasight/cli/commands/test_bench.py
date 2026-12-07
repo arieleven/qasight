@@ -285,8 +285,8 @@ def split(
         + (f", not split {data['excluded']}" if found.excluded else "")
     )
     for side in (*splits.SPLITS, "mixed"):
-        groups = sorted(g for g, s in found.groups.items() if s == side)
-        typer.echo(f"  {side}: {', '.join(groups)}")
+        names = sorted(g for g, s in found.groups.items() if s == side)
+        typer.echo(f"  {side}: {', '.join(names)}")
 
 
 @app.command("run")
