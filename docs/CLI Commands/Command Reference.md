@@ -2,7 +2,7 @@
 type: reference
 status: current
 created: 2026-06-25
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # Command Reference
@@ -1214,7 +1214,7 @@ qasight test-bench kept                            # write-tests tests still in 
 | `kept` | Tests that `write-tests` wrote and that are still in git-tracked files, as kept, edited or removed, by model |
 | `--json` | Machine-readable output (on by itself for coding agents) |
 
-`QASIGHT_BENCH_DOCKER_ARGS` adds flags to every `docker run` (a proxy, a CA bundle, `--network host`). Environment images fill what BugsInPy's frozen requirements miss (the project's own dependencies, test-only packages from its test requirement files and `tox.ini`) under a constraints file, so no pinned version changes; a pin the index no longer serves falls back to its release or the newest patch of its series. Exit codes: `0` done; `1` `check` found no valid task; `2` bad input, an edited or missing split, a task outside the split, or the look limit reached.
+`QASIGHT_BENCH_DOCKER_ARGS` adds flags to every `docker run` (a proxy, a CA bundle, `--network host`). Environment images fill what BugsInPy's frozen requirements miss (the project's own dependencies, test-only packages from its test requirement files and `tox.ini`) under a constraints file, so no pinned version changes; a pin the index no longer serves falls back to its release or the newest patch of its series. C extensions build with `CFLAGS=-O0 -Wno-error=<name>…`, so warnings today's gcc adds don't stop an old `-Werror` build (pandas). Exit codes: `0` done; `1` `check` found no valid task; `2` bad input, an edited or missing split, a task outside the split, or the look limit reached.
 ---
 
 ## `qasight server init`
