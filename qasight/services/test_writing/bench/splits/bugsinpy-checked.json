@@ -1,0 +1,2508 @@
+{
+  "suite": "bugsinpy",
+  "checked": 500,
+  "ok": 477,
+  "how": "qasight test-bench check bugsinpy --split all --all -j 4 --prune-images, cloud container (Linux x86_64, Docker), 2026-12-06",
+  "tasks": {
+    "PySnooper-1": {
+      "ok": false,
+      "why": "gold test passes on the buggy code too",
+      "at": "2026-12-06T23:09:07+00:00"
+    },
+    "PySnooper-2": {
+      "ok": false,
+      "why": "no test passed all runs on the fixed code",
+      "at": "2026-12-06T23:09:12+00:00"
+    },
+    "PySnooper-3": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:25:30+00:00"
+    },
+    "ansible-1": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:26:14+00:00"
+    },
+    "ansible-10": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:29:03+00:00"
+    },
+    "ansible-11": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:29:23+00:00"
+    },
+    "ansible-12": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:29:24+00:00"
+    },
+    "ansible-13": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:29:58+00:00"
+    },
+    "ansible-14": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:30:31+00:00"
+    },
+    "ansible-15": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:30:54+00:00"
+    },
+    "ansible-16": {
+      "ok": false,
+      "why": "no test passed all runs on the fixed code",
+      "at": "2026-12-06T23:13:08+00:00"
+    },
+    "ansible-17": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:31:25+00:00"
+    },
+    "ansible-18": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:32:02+00:00"
+    },
+    "ansible-2": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:26:12+00:00"
+    },
+    "ansible-3": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:26:28+00:00"
+    },
+    "ansible-4": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:26:29+00:00"
+    },
+    "ansible-5": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:27:12+00:00"
+    },
+    "ansible-6": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:27:41+00:00"
+    },
+    "ansible-7": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:27:57+00:00"
+    },
+    "ansible-8": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:27:57+00:00"
+    },
+    "ansible-9": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:28:32+00:00"
+    },
+    "black-1": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T15:56:23+00:00"
+    },
+    "black-10": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T15:59:20+00:00"
+    },
+    "black-11": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T15:59:32+00:00"
+    },
+    "black-12": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T15:59:40+00:00"
+    },
+    "black-13": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:00:17+00:00"
+    },
+    "black-14": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:00:42+00:00"
+    },
+    "black-15": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:00:52+00:00"
+    },
+    "black-16": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:00:58+00:00"
+    },
+    "black-17": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:01:25+00:00"
+    },
+    "black-18": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:01:54+00:00"
+    },
+    "black-19": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:02:04+00:00"
+    },
+    "black-2": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T15:56:51+00:00"
+    },
+    "black-20": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:02:09+00:00"
+    },
+    "black-21": {
+      "ok": false,
+      "why": "gold test passes on the buggy code too",
+      "at": "2026-12-06T23:10:34+00:00"
+    },
+    "black-22": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:02:57+00:00"
+    },
+    "black-23": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:03:15+00:00"
+    },
+    "black-3": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T15:56:56+00:00"
+    },
+    "black-4": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T15:57:02+00:00"
+    },
+    "black-5": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T15:57:42+00:00"
+    },
+    "black-6": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T15:58:07+00:00"
+    },
+    "black-7": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T15:58:17+00:00"
+    },
+    "black-8": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T15:58:23+00:00"
+    },
+    "black-9": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T15:58:58+00:00"
+    },
+    "cookiecutter-1": {
+      "ok": false,
+      "why": "gold test passes on the buggy code too",
+      "at": "2026-12-06T23:11:51+00:00"
+    },
+    "cookiecutter-2": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:03:37+00:00"
+    },
+    "cookiecutter-3": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:31:33+00:00"
+    },
+    "cookiecutter-4": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:04:18+00:00"
+    },
+    "fastapi-1": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:04:50+00:00"
+    },
+    "fastapi-10": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:08:46+00:00"
+    },
+    "fastapi-11": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:09:24+00:00"
+    },
+    "fastapi-12": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:09:31+00:00"
+    },
+    "fastapi-13": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:09:57+00:00"
+    },
+    "fastapi-14": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:10:23+00:00"
+    },
+    "fastapi-15": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:11:05+00:00"
+    },
+    "fastapi-16": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:11:13+00:00"
+    },
+    "fastapi-2": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:05:16+00:00"
+    },
+    "fastapi-3": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:05:49+00:00"
+    },
+    "fastapi-4": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:05:57+00:00"
+    },
+    "fastapi-5": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:06:28+00:00"
+    },
+    "fastapi-6": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:07:01+00:00"
+    },
+    "fastapi-7": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:07:35+00:00"
+    },
+    "fastapi-8": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:07:43+00:00"
+    },
+    "fastapi-9": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:08:12+00:00"
+    },
+    "httpie-1": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T23:12:53+00:00"
+    },
+    "httpie-2": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T23:13:52+00:00"
+    },
+    "httpie-3": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T23:14:22+00:00"
+    },
+    "httpie-4": {
+      "ok": false,
+      "why": "no test passed all runs on the fixed code",
+      "at": "2026-12-06T23:14:38+00:00"
+    },
+    "httpie-5": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T23:15:06+00:00"
+    },
+    "keras-1": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:37:10+00:00"
+    },
+    "keras-10": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:44:59+00:00"
+    },
+    "keras-11": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:46:20+00:00"
+    },
+    "keras-13": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:46:50+00:00"
+    },
+    "keras-14": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:22:53+00:00"
+    },
+    "keras-15": {
+      "ok": false,
+      "why": "gold test passes on the buggy code too",
+      "at": "2026-12-06T23:15:18+00:00"
+    },
+    "keras-16": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:19:44+00:00"
+    },
+    "keras-17": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T21:51:53+00:00"
+    },
+    "keras-18": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:23:52+00:00"
+    },
+    "keras-19": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:26:36+00:00"
+    },
+    "keras-2": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:36:39+00:00"
+    },
+    "keras-20": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:26:56+00:00"
+    },
+    "keras-21": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:27:58+00:00"
+    },
+    "keras-22": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:28:11+00:00"
+    },
+    "keras-23": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:30:21+00:00"
+    },
+    "keras-24": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:59:12+00:00"
+    },
+    "keras-25": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:59:58+00:00"
+    },
+    "keras-26": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:02:18+00:00"
+    },
+    "keras-27": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:00:12+00:00"
+    },
+    "keras-28": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:01:34+00:00"
+    },
+    "keras-29": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:02:36+00:00"
+    },
+    "keras-3": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:36:58+00:00"
+    },
+    "keras-30": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:02:36+00:00"
+    },
+    "keras-31": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:04:06+00:00"
+    },
+    "keras-32": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:05:16+00:00"
+    },
+    "keras-33": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:05:16+00:00"
+    },
+    "keras-34": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:05:37+00:00"
+    },
+    "keras-35": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:06:38+00:00"
+    },
+    "keras-36": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:09:32+00:00"
+    },
+    "keras-37": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:07:52+00:00"
+    },
+    "keras-38": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:10:38+00:00"
+    },
+    "keras-39": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:11:21+00:00"
+    },
+    "keras-4": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:37:10+00:00"
+    },
+    "keras-40": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:12:31+00:00"
+    },
+    "keras-41": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:13:58+00:00"
+    },
+    "keras-42": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:15:53+00:00"
+    },
+    "keras-43": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:16:08+00:00"
+    },
+    "keras-44": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:27:47+00:00"
+    },
+    "keras-45": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:34:59+00:00"
+    },
+    "keras-5": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:40:48+00:00"
+    },
+    "keras-6": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:41:09+00:00"
+    },
+    "keras-7": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:41:58+00:00"
+    },
+    "keras-8": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:42:09+00:00"
+    },
+    "keras-9": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:44:41+00:00"
+    },
+    "luigi-1": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:16:11+00:00"
+    },
+    "luigi-10": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:34:08+00:00"
+    },
+    "luigi-11": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:36:31+00:00"
+    },
+    "luigi-12": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:40:08+00:00"
+    },
+    "luigi-13": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:40:18+00:00"
+    },
+    "luigi-14": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:41:13+00:00"
+    },
+    "luigi-15": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:42:48+00:00"
+    },
+    "luigi-16": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:46:14+00:00"
+    },
+    "luigi-17": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:46:27+00:00"
+    },
+    "luigi-18": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:49:00+00:00"
+    },
+    "luigi-19": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:55:51+00:00"
+    },
+    "luigi-2": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:16:11+00:00"
+    },
+    "luigi-20": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:05:37+00:00"
+    },
+    "luigi-21": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:59:20+00:00"
+    },
+    "luigi-22": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:59:06+00:00"
+    },
+    "luigi-23": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:05:09+00:00"
+    },
+    "luigi-24": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:05:09+00:00"
+    },
+    "luigi-25": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:05:37+00:00"
+    },
+    "luigi-26": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:11:30+00:00"
+    },
+    "luigi-27": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:11:44+00:00"
+    },
+    "luigi-28": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:12:09+00:00"
+    },
+    "luigi-29": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:12:09+00:00"
+    },
+    "luigi-3": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:16:32+00:00"
+    },
+    "luigi-30": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:20:16+00:00"
+    },
+    "luigi-31": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:20:16+00:00"
+    },
+    "luigi-32": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:20:01+00:00"
+    },
+    "luigi-33": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:20:16+00:00"
+    },
+    "luigi-4": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:16:32+00:00"
+    },
+    "luigi-5": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:21:39+00:00"
+    },
+    "luigi-6": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:21:57+00:00"
+    },
+    "luigi-7": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:21:57+00:00"
+    },
+    "luigi-8": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T16:22:15+00:00"
+    },
+    "luigi-9": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T17:33:58+00:00"
+    },
+    "matplotlib-1": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:24:29+00:00"
+    },
+    "matplotlib-10": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:29:16+00:00"
+    },
+    "matplotlib-11": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:29:15+00:00"
+    },
+    "matplotlib-12": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:29:40+00:00"
+    },
+    "matplotlib-13": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:31:03+00:00"
+    },
+    "matplotlib-14": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:31:14+00:00"
+    },
+    "matplotlib-15": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:31:21+00:00"
+    },
+    "matplotlib-16": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:31:22+00:00"
+    },
+    "matplotlib-17": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:33:02+00:00"
+    },
+    "matplotlib-18": {
+      "ok": false,
+      "why": "no test passed all runs on the fixed code",
+      "at": "2026-12-06T23:18:46+00:00"
+    },
+    "matplotlib-19": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:33:22+00:00"
+    },
+    "matplotlib-2": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:24:28+00:00"
+    },
+    "matplotlib-20": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:33:10+00:00"
+    },
+    "matplotlib-21": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:34:59+00:00"
+    },
+    "matplotlib-22": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:34:41+00:00"
+    },
+    "matplotlib-23": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:34:50+00:00"
+    },
+    "matplotlib-24": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:34:59+00:00"
+    },
+    "matplotlib-25": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:36:19+00:00"
+    },
+    "matplotlib-26": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:36:33+00:00"
+    },
+    "matplotlib-27": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:36:42+00:00"
+    },
+    "matplotlib-28": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:36:48+00:00"
+    },
+    "matplotlib-29": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:38:16+00:00"
+    },
+    "matplotlib-3": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:24:21+00:00"
+    },
+    "matplotlib-30": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:38:30+00:00"
+    },
+    "matplotlib-4": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:24:42+00:00"
+    },
+    "matplotlib-5": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:27:01+00:00"
+    },
+    "matplotlib-6": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:26:56+00:00"
+    },
+    "matplotlib-7": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:27:01+00:00"
+    },
+    "matplotlib-8": {
+      "ok": false,
+      "why": "no test passed all runs on the fixed code",
+      "at": "2026-12-06T23:19:07+00:00"
+    },
+    "matplotlib-9": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T18:29:07+00:00"
+    },
+    "pandas-1": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:14:49+00:00"
+    },
+    "pandas-10": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:09:29+00:00"
+    },
+    "pandas-100": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:40:13+00:00"
+    },
+    "pandas-101": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:41:26+00:00"
+    },
+    "pandas-102": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:43:15+00:00"
+    },
+    "pandas-103": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:56:22+00:00"
+    },
+    "pandas-104": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:44:17+00:00"
+    },
+    "pandas-105": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:44:29+00:00"
+    },
+    "pandas-106": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:45:34+00:00"
+    },
+    "pandas-107": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:47:23+00:00"
+    },
+    "pandas-108": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:48:31+00:00"
+    },
+    "pandas-109": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:48:42+00:00"
+    },
+    "pandas-11": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:13:58+00:00"
+    },
+    "pandas-110": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:50:12+00:00"
+    },
+    "pandas-111": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:51:54+00:00"
+    },
+    "pandas-112": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:58:26+00:00"
+    },
+    "pandas-113": {
+      "ok": false,
+      "why": "gold test passes on the buggy code too",
+      "at": "2026-12-07T02:52:46+00:00"
+    },
+    "pandas-114": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:59:20+00:00"
+    },
+    "pandas-115": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:52:57+00:00"
+    },
+    "pandas-116": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:01:06+00:00"
+    },
+    "pandas-117": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:54:24+00:00"
+    },
+    "pandas-118": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:56:05+00:00"
+    },
+    "pandas-119": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:57:09+00:00"
+    },
+    "pandas-12": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:18:24+00:00"
+    },
+    "pandas-120": {
+      "ok": false,
+      "why": "gold test fails on the fixed code: pandas/tests/groupby/test_categorical.py::test_series_groupby_on_2_categoricals_unobserved[ngroup-False], pandas/tests/groupby/test_categorical.py::test_series_groupby_on_2_categoricals_unobserved[ngroup-None], pandas/tests/groupby/test_categorical.py::test_series_groupby_on_2_categoricals_unobserved[ngroup-True]",
+      "at": "2026-12-07T02:57:18+00:00"
+    },
+    "pandas-121": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:58:36+00:00"
+    },
+    "pandas-122": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:00:16+00:00"
+    },
+    "pandas-123": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:01:21+00:00"
+    },
+    "pandas-124": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:01:28+00:00"
+    },
+    "pandas-125": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:02:42+00:00"
+    },
+    "pandas-126": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:04:23+00:00"
+    },
+    "pandas-127": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:05:33+00:00"
+    },
+    "pandas-128": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:05:39+00:00"
+    },
+    "pandas-129": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:06:52+00:00"
+    },
+    "pandas-13": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:32:27+00:00"
+    },
+    "pandas-130": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:08:35+00:00"
+    },
+    "pandas-131": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:09:47+00:00"
+    },
+    "pandas-132": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:09:53+00:00"
+    },
+    "pandas-133": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:03:10+00:00"
+    },
+    "pandas-134": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:11:06+00:00"
+    },
+    "pandas-135": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:12:41+00:00"
+    },
+    "pandas-136": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:13:54+00:00"
+    },
+    "pandas-137": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:03:56+00:00"
+    },
+    "pandas-138": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:13:59+00:00"
+    },
+    "pandas-139": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:15:07+00:00"
+    },
+    "pandas-14": {
+      "ok": false,
+      "why": "gold test fails on the fixed code: pandas/tests/arithmetic/test_timedelta64.py::TestTimedeltaArraylikeAddSubOps::test_td64arr_add_offset_index[names0-DataFrame], pandas/tests/arithmetic/test_timedelta64.py::TestTimedeltaArraylikeAddSubOps::test_td64arr_add_offset_index[names1-DataFrame]",
+      "at": "2026-12-07T01:23:23+00:00"
+    },
+    "pandas-140": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:16:44+00:00"
+    },
+    "pandas-141": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:18:02+00:00"
+    },
+    "pandas-142": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:18:09+00:00"
+    },
+    "pandas-143": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:19:16+00:00"
+    },
+    "pandas-144": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:20:54+00:00"
+    },
+    "pandas-145": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:22:12+00:00"
+    },
+    "pandas-146": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:05:37+00:00"
+    },
+    "pandas-147": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:22:18+00:00"
+    },
+    "pandas-148": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:23:21+00:00"
+    },
+    "pandas-149": {
+      "ok": false,
+      "why": "no test passed all runs on the fixed code",
+      "at": "2026-12-07T03:25:10+00:00"
+    },
+    "pandas-15": {
+      "ok": false,
+      "why": "gold test passes on the buggy code too",
+      "at": "2026-12-07T01:23:09+00:00"
+    },
+    "pandas-150": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:26:33+00:00"
+    },
+    "pandas-151": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:26:40+00:00"
+    },
+    "pandas-152": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:27:43+00:00"
+    },
+    "pandas-153": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:29:34+00:00"
+    },
+    "pandas-154": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:31:00+00:00"
+    },
+    "pandas-155": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:08:17+00:00"
+    },
+    "pandas-156": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:31:08+00:00"
+    },
+    "pandas-157": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:32:04+00:00"
+    },
+    "pandas-158": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:33:53+00:00"
+    },
+    "pandas-159": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:35:27+00:00"
+    },
+    "pandas-16": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:23:09+00:00"
+    },
+    "pandas-160": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:08:50+00:00"
+    },
+    "pandas-161": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:10:24+00:00"
+    },
+    "pandas-162": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:35:37+00:00"
+    },
+    "pandas-163": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:36:30+00:00"
+    },
+    "pandas-164": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:38:15+00:00"
+    },
+    "pandas-165": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:39:48+00:00"
+    },
+    "pandas-166": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:39:56+00:00"
+    },
+    "pandas-167": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:40:46+00:00"
+    },
+    "pandas-168": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:42:27+00:00"
+    },
+    "pandas-169": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T03:43:58+00:00"
+    },
+    "pandas-17": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:32:38+00:00"
+    },
+    "pandas-18": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:32:37+00:00"
+    },
+    "pandas-19": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:23:07+00:00"
+    },
+    "pandas-2": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:16:30+00:00"
+    },
+    "pandas-20": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:37:29+00:00"
+    },
+    "pandas-21": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:27:36+00:00"
+    },
+    "pandas-22": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:27:43+00:00"
+    },
+    "pandas-23": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:27:43+00:00"
+    },
+    "pandas-24": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:27:51+00:00"
+    },
+    "pandas-25": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:32:23+00:00"
+    },
+    "pandas-26": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:32:33+00:00"
+    },
+    "pandas-27": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:37:29+00:00"
+    },
+    "pandas-28": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:37:27+00:00"
+    },
+    "pandas-29": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:32:41+00:00"
+    },
+    "pandas-3": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:42:15+00:00"
+    },
+    "pandas-30": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:32:36+00:00"
+    },
+    "pandas-31": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:37:20+00:00"
+    },
+    "pandas-32": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:37:34+00:00"
+    },
+    "pandas-33": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:37:29+00:00"
+    },
+    "pandas-34": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:37:40+00:00"
+    },
+    "pandas-35": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:42:08+00:00"
+    },
+    "pandas-36": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:42:01+00:00"
+    },
+    "pandas-37": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:42:26+00:00"
+    },
+    "pandas-38": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:42:07+00:00"
+    },
+    "pandas-39": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:42:33+00:00"
+    },
+    "pandas-4": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:16:07+00:00"
+    },
+    "pandas-40": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:42:45+00:00"
+    },
+    "pandas-41": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:47:32+00:00"
+    },
+    "pandas-42": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:47:46+00:00"
+    },
+    "pandas-43": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:47:45+00:00"
+    },
+    "pandas-44": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:48:03+00:00"
+    },
+    "pandas-45": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:52:45+00:00"
+    },
+    "pandas-46": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:52:53+00:00"
+    },
+    "pandas-47": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:53:00+00:00"
+    },
+    "pandas-48": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:53:06+00:00"
+    },
+    "pandas-49": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:57:33+00:00"
+    },
+    "pandas-5": {
+      "ok": false,
+      "why": "gold test fails on the fixed code: pandas/tests/groupby/test_function.py::test_ops_not_as_index[ngroup], pandas/tests/groupby/test_function.py::test_ops_not_as_index[nth], pandas/tests/groupby/test_function.py::test_ops_not_as_index[size]",
+      "at": "2026-12-07T00:46:13+00:00"
+    },
+    "pandas-50": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:57:38+00:00"
+    },
+    "pandas-51": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:42:20+00:00"
+    },
+    "pandas-52": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:59:52+00:00"
+    },
+    "pandas-53": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:57:45+00:00"
+    },
+    "pandas-54": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:46:36+00:00"
+    },
+    "pandas-55": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:02:18+00:00"
+    },
+    "pandas-56": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:02:25+00:00"
+    },
+    "pandas-57": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:02:35+00:00"
+    },
+    "pandas-58": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:04:45+00:00"
+    },
+    "pandas-59": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:07:08+00:00"
+    },
+    "pandas-6": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:50:56+00:00"
+    },
+    "pandas-60": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:07:15+00:00"
+    },
+    "pandas-61": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:45:36+00:00"
+    },
+    "pandas-62": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:06:21+00:00"
+    },
+    "pandas-63": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:45:45+00:00"
+    },
+    "pandas-64": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:08:36+00:00"
+    },
+    "pandas-65": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:10:15+00:00"
+    },
+    "pandas-66": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:11:00+00:00"
+    },
+    "pandas-67": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:11:09+00:00"
+    },
+    "pandas-68": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:49:12+00:00"
+    },
+    "pandas-69": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:12:47+00:00"
+    },
+    "pandas-7": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:55:31+00:00"
+    },
+    "pandas-70": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:14:28+00:00"
+    },
+    "pandas-71": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:15:21+00:00"
+    },
+    "pandas-72": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:49:50+00:00"
+    },
+    "pandas-73": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:15:27+00:00"
+    },
+    "pandas-74": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:17:09+00:00"
+    },
+    "pandas-75": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:19:07+00:00"
+    },
+    "pandas-76": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:19:52+00:00"
+    },
+    "pandas-77": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:20:04+00:00"
+    },
+    "pandas-78": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:21:24+00:00"
+    },
+    "pandas-79": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:23:12+00:00"
+    },
+    "pandas-8": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:00:14+00:00"
+    },
+    "pandas-80": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:50:48+00:00"
+    },
+    "pandas-81": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:23:58+00:00"
+    },
+    "pandas-82": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:24:05+00:00"
+    },
+    "pandas-83": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:25:27+00:00"
+    },
+    "pandas-84": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:53:35+00:00"
+    },
+    "pandas-85": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:27:13+00:00"
+    },
+    "pandas-86": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:28:01+00:00"
+    },
+    "pandas-87": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:28:07+00:00"
+    },
+    "pandas-88": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:29:25+00:00"
+    },
+    "pandas-89": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:31:10+00:00"
+    },
+    "pandas-9": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T01:04:50+00:00"
+    },
+    "pandas-90": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:32:01+00:00"
+    },
+    "pandas-91": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:32:06+00:00"
+    },
+    "pandas-92": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:33:19+00:00"
+    },
+    "pandas-93": {
+      "ok": false,
+      "why": "gold test passes on the buggy code too",
+      "at": "2026-12-07T00:54:32+00:00"
+    },
+    "pandas-94": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:35:03+00:00"
+    },
+    "pandas-95": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:35:59+00:00"
+    },
+    "pandas-96": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:36:07+00:00"
+    },
+    "pandas-97": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:37:17+00:00"
+    },
+    "pandas-98": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:39:07+00:00"
+    },
+    "pandas-99": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T02:40:03+00:00"
+    },
+    "sanic-1": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:06:16+00:00"
+    },
+    "sanic-2": {
+      "ok": false,
+      "why": "gold test passes on the buggy code too",
+      "at": "2026-12-06T23:22:07+00:00"
+    },
+    "sanic-3": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:06:00+00:00"
+    },
+    "sanic-4": {
+      "ok": false,
+      "why": "tests did not run: ModuleNotFoundError: No module named 'requests_async'",
+      "at": "2026-12-06T23:23:04+00:00"
+    },
+    "sanic-5": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:09:02+00:00"
+    },
+    "scrapy-1": {
+      "ok": false,
+      "why": "no test passed all runs on the fixed code",
+      "at": "2026-12-06T23:22:56+00:00"
+    },
+    "scrapy-10": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:34:27+00:00"
+    },
+    "scrapy-11": {
+      "ok": false,
+      "why": "gold test passes on the buggy code too",
+      "at": "2026-12-06T23:26:02+00:00"
+    },
+    "scrapy-12": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:35:06+00:00"
+    },
+    "scrapy-13": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:36:49+00:00"
+    },
+    "scrapy-14": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:37:20+00:00"
+    },
+    "scrapy-15": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:20:41+00:00"
+    },
+    "scrapy-16": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:20:41+00:00"
+    },
+    "scrapy-17": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:23:24+00:00"
+    },
+    "scrapy-18": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:23:34+00:00"
+    },
+    "scrapy-19": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:23:34+00:00"
+    },
+    "scrapy-2": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:10:39+00:00"
+    },
+    "scrapy-20": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:25:56+00:00"
+    },
+    "scrapy-21": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:26:05+00:00"
+    },
+    "scrapy-22": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:26:05+00:00"
+    },
+    "scrapy-23": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:37:28+00:00"
+    },
+    "scrapy-24": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:39:19+00:00"
+    },
+    "scrapy-25": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:39:56+00:00"
+    },
+    "scrapy-26": {
+      "ok": false,
+      "why": "gold test is in a package __init__.py, which pytest 5.4 cannot select by id",
+      "at": "2026-12-06T23:26:35+00:00"
+    },
+    "scrapy-27": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:41:40+00:00"
+    },
+    "scrapy-28": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:42:01+00:00"
+    },
+    "scrapy-29": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:42:24+00:00"
+    },
+    "scrapy-3": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:11:09+00:00"
+    },
+    "scrapy-30": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:43:28+00:00"
+    },
+    "scrapy-31": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:43:52+00:00"
+    },
+    "scrapy-32": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:44:13+00:00"
+    },
+    "scrapy-33": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T22:30:01+00:00"
+    },
+    "scrapy-34": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:45:18+00:00"
+    },
+    "scrapy-35": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:45:39+00:00"
+    },
+    "scrapy-36": {
+      "ok": false,
+      "why": "no test passed all runs on the fixed code",
+      "at": "2026-12-06T23:29:59+00:00"
+    },
+    "scrapy-37": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:49:56+00:00"
+    },
+    "scrapy-38": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:50:04+00:00"
+    },
+    "scrapy-39": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:48:30+00:00"
+    },
+    "scrapy-4": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:11:02+00:00"
+    },
+    "scrapy-40": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:50:49+00:00"
+    },
+    "scrapy-5": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:28:30+00:00"
+    },
+    "scrapy-6": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:30:41+00:00"
+    },
+    "scrapy-7": {
+      "ok": false,
+      "why": "gold test passes on the buggy code too",
+      "at": "2026-12-06T23:26:15+00:00"
+    },
+    "scrapy-8": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:32:48+00:00"
+    },
+    "scrapy-9": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:32:55+00:00"
+    },
+    "spacy-1": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:34:01+00:00"
+    },
+    "spacy-10": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:50:10+00:00"
+    },
+    "spacy-2": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:56:46+00:00"
+    },
+    "spacy-3": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:35:04+00:00"
+    },
+    "spacy-4": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:35:57+00:00"
+    },
+    "spacy-5": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:40:25+00:00"
+    },
+    "spacy-6": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:23:20+00:00"
+    },
+    "spacy-7": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:29:24+00:00"
+    },
+    "spacy-8": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-07T00:36:03+00:00"
+    },
+    "spacy-9": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:47:45+00:00"
+    },
+    "thefuck-1": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:56:43+00:00"
+    },
+    "thefuck-10": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:58:45+00:00"
+    },
+    "thefuck-11": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:58:50+00:00"
+    },
+    "thefuck-12": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:58:56+00:00"
+    },
+    "thefuck-13": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:59:15+00:00"
+    },
+    "thefuck-14": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:59:20+00:00"
+    },
+    "thefuck-15": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:59:25+00:00"
+    },
+    "thefuck-16": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:46:45+00:00"
+    },
+    "thefuck-17": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:47:16+00:00"
+    },
+    "thefuck-18": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:47:48+00:00"
+    },
+    "thefuck-19": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:48:19+00:00"
+    },
+    "thefuck-2": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:57:16+00:00"
+    },
+    "thefuck-20": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:48:20+00:00"
+    },
+    "thefuck-21": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:00:23+00:00"
+    },
+    "thefuck-22": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:00:45+00:00"
+    },
+    "thefuck-23": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:00:50+00:00"
+    },
+    "thefuck-24": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:00:54+00:00"
+    },
+    "thefuck-25": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:01:16+00:00"
+    },
+    "thefuck-26": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:01:22+00:00"
+    },
+    "thefuck-27": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:01:27+00:00"
+    },
+    "thefuck-28": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:01:48+00:00"
+    },
+    "thefuck-29": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:01:53+00:00"
+    },
+    "thefuck-3": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:57:19+00:00"
+    },
+    "thefuck-30": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:01:58+00:00"
+    },
+    "thefuck-31": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:02:20+00:00"
+    },
+    "thefuck-32": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:02:24+00:00"
+    },
+    "thefuck-4": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:57:41+00:00"
+    },
+    "thefuck-5": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:57:47+00:00"
+    },
+    "thefuck-6": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:57:52+00:00"
+    },
+    "thefuck-7": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:58:15+00:00"
+    },
+    "thefuck-8": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:58:19+00:00"
+    },
+    "thefuck-9": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T19:58:25+00:00"
+    },
+    "tornado-1": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:48:26+00:00"
+    },
+    "tornado-10": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:50:33+00:00"
+    },
+    "tornado-11": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:50:35+00:00"
+    },
+    "tornado-12": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:50:41+00:00"
+    },
+    "tornado-13": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:50:58+00:00"
+    },
+    "tornado-14": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:50:59+00:00"
+    },
+    "tornado-15": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:51:06+00:00"
+    },
+    "tornado-16": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:51:21+00:00"
+    },
+    "tornado-2": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:48:51+00:00"
+    },
+    "tornado-3": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:48:50+00:00"
+    },
+    "tornado-4": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:49:15+00:00"
+    },
+    "tornado-5": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:49:16+00:00"
+    },
+    "tornado-6": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:49:41+00:00"
+    },
+    "tornado-7": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:49:44+00:00"
+    },
+    "tornado-8": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:50:08+00:00"
+    },
+    "tornado-9": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:50:09+00:00"
+    },
+    "tqdm-1": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T23:38:43+00:00"
+    },
+    "tqdm-2": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T23:39:42+00:00"
+    },
+    "tqdm-3": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T23:40:38+00:00"
+    },
+    "tqdm-4": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T23:41:43+00:00"
+    },
+    "tqdm-5": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T23:41:48+00:00"
+    },
+    "tqdm-6": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T23:42:40+00:00"
+    },
+    "tqdm-7": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T23:42:44+00:00"
+    },
+    "tqdm-8": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T23:43:29+00:00"
+    },
+    "tqdm-9": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T23:43:26+00:00"
+    },
+    "youtube-dl-1": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:09:11+00:00"
+    },
+    "youtube-dl-10": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:11:10+00:00"
+    },
+    "youtube-dl-11": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:10:57+00:00"
+    },
+    "youtube-dl-12": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:11:06+00:00"
+    },
+    "youtube-dl-13": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:11:29+00:00"
+    },
+    "youtube-dl-14": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:11:37+00:00"
+    },
+    "youtube-dl-15": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:11:38+00:00"
+    },
+    "youtube-dl-16": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:11:57+00:00"
+    },
+    "youtube-dl-17": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:12:06+00:00"
+    },
+    "youtube-dl-18": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:12:06+00:00"
+    },
+    "youtube-dl-19": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:12:30+00:00"
+    },
+    "youtube-dl-2": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:09:11+00:00"
+    },
+    "youtube-dl-20": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:12:33+00:00"
+    },
+    "youtube-dl-21": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:12:36+00:00"
+    },
+    "youtube-dl-22": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:13:10+00:00"
+    },
+    "youtube-dl-23": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:13:10+00:00"
+    },
+    "youtube-dl-24": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:13:10+00:00"
+    },
+    "youtube-dl-25": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:13:33+00:00"
+    },
+    "youtube-dl-26": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:13:39+00:00"
+    },
+    "youtube-dl-27": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:15:08+00:00"
+    },
+    "youtube-dl-28": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:15:17+00:00"
+    },
+    "youtube-dl-29": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:15:17+00:00"
+    },
+    "youtube-dl-3": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:09:37+00:00"
+    },
+    "youtube-dl-30": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:16:46+00:00"
+    },
+    "youtube-dl-31": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:16:56+00:00"
+    },
+    "youtube-dl-32": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:16:01+00:00"
+    },
+    "youtube-dl-33": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:16:29+00:00"
+    },
+    "youtube-dl-34": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:17:05+00:00"
+    },
+    "youtube-dl-35": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:17:21+00:00"
+    },
+    "youtube-dl-36": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:17:32+00:00"
+    },
+    "youtube-dl-37": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:17:34+00:00"
+    },
+    "youtube-dl-38": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:17:48+00:00"
+    },
+    "youtube-dl-39": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:18:02+00:00"
+    },
+    "youtube-dl-4": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:09:37+00:00"
+    },
+    "youtube-dl-40": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:18:02+00:00"
+    },
+    "youtube-dl-41": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:18:12+00:00"
+    },
+    "youtube-dl-42": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:18:24+00:00"
+    },
+    "youtube-dl-43": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:18:25+00:00"
+    },
+    "youtube-dl-5": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:09:52+00:00"
+    },
+    "youtube-dl-6": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:10:05+00:00"
+    },
+    "youtube-dl-7": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:10:07+00:00"
+    },
+    "youtube-dl-8": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:10:28+00:00"
+    },
+    "youtube-dl-9": {
+      "ok": true,
+      "why": null,
+      "at": "2026-12-06T20:10:37+00:00"
+    }
+  }
+}

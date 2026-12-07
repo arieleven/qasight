@@ -31,6 +31,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -106,8 +107,195 @@ def setup_commands(setup_sh: str) -> list[str]:
     ]
 
 
-def gold_node_ids(run_test: str) -> list[str]:
-    """run_test.sh lines -> pytest node ids (unittest dotted names converted)."""
+# Test requirement files only: a dev file is the whole developer setup (pandas' pulls
+# dask, notebook and PyQt5, and a pytest-xdist too new for its frozen pytest).
+_TEST_REQUIREMENTS: Final[tuple[str, ...]] = (
+    "test_requirements.txt",
+    "test-requirements.txt",
+    "requirements_test.txt",
+    "requirements-test.txt",
+    "requirements-tests.txt",
+    "tests/requirements.txt",
+    "requirements/test.txt",
+    "requirements/tests.txt",
+    "requirements/testing.txt",
+)
+_TEST_EXTRAS: Final[tuple[str, ...]] = ("test", "tests", "testing")
+# Lint, release and docs tools: never needed to run a test, and slow to install.
+_NOT_FOR_TESTS: Final[frozenset[str]] = frozenset(
+    {
+        "bandit", "black", "check-manifest", "codecov", "coveralls", "flake8", "isort",
+        "mypy", "pip-tools", "pre-commit", "pyclean", "pylint", "sphinx", "tox", "twine",
+        "wheel", "pytest-cov",
+    }
+)  # fmt: skip
+_SELF_INSTALL = re.compile(r"pip3?\s+install\b.*\s(-e\s+)?\.(\[[^\]]*\])?(\s|$)")
+
+
+def _installs_self(command: str) -> bool:
+    """A setup.sh line like ``python -m pip install -ve .`` (the project from its folder)."""
+    return bool(_SELF_INSTALL.search(command + " "))
+
+
+def declared_test_extras(root: Path) -> list[str]:
+    """Test extras the project declares (``extras_require``), so none is installed blind."""
+    text = "".join(
+        read_any(root / name) for name in ("setup.py", "setup.cfg") if (root / name).is_file()
+    )
+    return [e for e in _TEST_EXTRAS if re.search(rf"""['"]?\b{e}\b['"]?\s*[:=]""", text)]
+
+
+_REQUIREMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(\[[^\]]*\])?\s*([<>=!~].*)?$")
+
+
+def test_requirements(root: Path) -> list[str]:
+    """Packages the project's own tests need that a frozen environment can miss.
+
+    BugsInPy's ``requirements.txt`` is a freeze of the runtime environment; test-only
+    packages (pytest-mock, python_toolbox) live in the project's test requirement files
+    and in ``tox.ini``'s ``deps``. Plain names and version specs only: ``-r``/``-e``,
+    URLs and tox factor lines (``py27: mock``) are left out.
+    """
+    lines: list[str] = []
+    for rel in _TEST_REQUIREMENTS:
+        path = root / rel
+        if path.is_file():
+            lines += read_any(path).splitlines()
+    tox = root / "tox.ini"
+    if tox.is_file():
+        in_deps = False
+        for line in read_any(tox).splitlines():
+            if re.match(r"^\s*deps\s*=", line):
+                in_deps = True
+                line = line.split("=", 1)[1]
+            elif in_deps and not (line[:1].isspace() and line.strip()):
+                in_deps = False
+            if in_deps:
+                lines.append(line)
+    found: list[str] = []
+    for raw in lines:
+        line = raw.split("#", 1)[0].strip()
+        name = re.split(r"[\[<>=!~\s]", line, maxsplit=1)[0].lower()
+        if (
+            line
+            and _REQUIREMENT.match(line)
+            and line not in found
+            and name not in _NOT_FOR_TESTS
+            and not name.startswith(("sphinx", "flake8-"))
+        ):
+            found.append(line)
+    return found
+
+
+_PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==(\d+)\.(\d+)(?:\.(\d+))?(\S*)$")
+
+
+# Major releases that came after every BugsInPy fix (the newest is from 2020) and dropped
+# what those projects need: Cython 3 (2023) won't build spacy's old .pyx files.
+# Major releases after BugsInPy's projects that break them when a range is left open:
+# Cython 3 (spacy's C build), importlib_metadata 5 (dropped the dict-like
+# ``entry_points()`` spacy reads).
+_NEWER_THAN_BUGSINPY: Final[dict[str, str]] = {"cython": "<3", "importlib-metadata": "<5"}
+
+
+def cap_newer(line: str) -> str:
+    """Bound an open range below a major release no BugsInPy project could have used."""
+    req, sep, marker = line.partition(";")
+    name = re.split(r"[\[<>=!~\s]", req.strip(), maxsplit=1)[0]
+    cap = _NEWER_THAN_BUGSINPY.get(re.sub(r"[-_.]+", "-", name).lower())
+    if not cap or "==" in req or "<" in req:
+        return line
+    spec = req.strip()[len(name) :].strip()
+    return f"{name}{spec + ',' if spec else ''}{cap}" + (f"; {marker.strip()}" if sep else "")
+
+
+_CHECK_MISSING = re.compile(
+    r"^(\S+) \S+ requires ([A-Za-z0-9][A-Za-z0-9._-]*[^,]*), which is not installed", re.MULTILINE
+)
+
+
+def _same_name(spec: str, project: str) -> bool:
+    name = re.split(r"[\[<>=!~;\s]", spec, maxsplit=1)[0]
+    return re.sub(r"[-_.]+", "-", name).lower() == re.sub(r"[-_.]+", "-", project).lower()
+
+
+_CHECK_CLASH = re.compile(r"^(pytest\S*) \S+ has requirement pytest\b", re.MULTILINE | re.I)
+
+
+def clashing_plugins(report: str) -> list[str]:
+    """pytest plugins ``pip check`` says need another pytest than the one installed."""
+    return sorted({m.group(1) for m in _CHECK_CLASH.finditer(report) if m.group(1) != "pytest"})
+
+
+def missing_from_check(report: str) -> list[str]:
+    """Missing dependencies of pytest and its plugins, from ``pip check``.
+
+    "pytest-xdist 1.31.0 requires execnet>=1.1, which is not installed" -> ``execnet>=1.1``.
+    Only pytest's own family: a broken plugin stops every run, while filling every gap
+    in pandas' dev environment (tables, s3fs, ...) took longer than the check itself.
+    """
+    found: list[str] = []
+    for match in _CHECK_MISSING.finditer(report):
+        spec = match.group(2).strip()
+        if match.group(1).lower().startswith("pytest") and spec not in found:
+            found.append(spec)
+    return found
+
+
+def pin_fallbacks(line: str) -> list[str]:
+    """Nearest stand-ins for an exact pin the index no longer serves.
+
+    Releases get yanked (BugsInPy's keras freezes ``numpy==1.19.0rc2``, gone from
+    PyPI), and a missing package fails the task for a reason that has nothing to
+    do with the bug. A pre-release, dev or post pin falls back to its own release
+    (``1.19.0``), then any pin to the newest patch of its ``major.minor`` series.
+    """
+    match = _PIN.match(line.strip())
+    if not match:
+        return []
+    name, major, minor, patch, rest = match.groups()
+    base = f"{major}.{minor}.{patch or 0}"
+    found = [f"{name}=={base}"] if rest else []
+    return [*found, f"{name}~={major}.{minor}.0"]
+
+
+# --prefer-binary: a range (spacy's ``preshed>=3.0.2,<3.1.0``) takes the newest release
+# with a wheel, not a newer sdist whose build pulls today's Cython and fails.
+# pytest-cov is off: coverage is measured apart, and an old release left in a freeze
+# breaks a newer pytest (scrapy). Lint plugins stay: conftests read their options.
+_NO_PLUGINS: Final[tuple[str, ...]] = ("-p", "no:pytest_cov")
+_FROZEN_PIP: Final[str] = "python -m pip install -q --no-deps --prefer-binary"
+_MAX_DROPS: Final[int] = 12
+_RESOLVE_S: Final[int] = 300
+_BLOCKER = re.compile(
+    r"(?:No matching distribution found for|satisfies the requirement|"
+    r"Could not build wheels for|Failed building wheel for|Failed to build)\s+([A-Za-z0-9._-]+)"
+)
+
+
+def blocking_pin(message: str, lines: list[str]) -> str | None:
+    """The requirement line pip's error names as the one it couldn't install."""
+    for match in _BLOCKER.finditer(message):
+        wanted = re.split(r"[=<>!~\[]", match.group(1), maxsplit=1)[0]
+        key = re.sub(r"[-_.]+", "-", wanted).lower()
+        for line in lines:
+            name = re.split(r"[=<>!~\[\s;]", line, maxsplit=1)[0]
+            if re.sub(r"[-_.]+", "-", name).lower() == key:
+                return line
+    return None
+
+
+_TEST_MODULE = re.compile(r"^tests?$|^test|_tests?$")
+
+
+def gold_node_ids(run_test: str, root: Path | None = None) -> list[str]:
+    """run_test.sh lines -> pytest node ids (unittest dotted names converted).
+
+    A dotted name is cut where the module ends: at a file that exists under *root*
+    when given, else at the last part named like a test module (``test_x``,
+    ``websocket_test``), so ``tornado.test.websocket_test.WebSocketTest.test_nodelay``
+    becomes ``tornado/test/websocket_test.py::WebSocketTest::test_nodelay``.
+    """
     ids = []
     for line in run_test.splitlines():
         words = line.split()
@@ -119,16 +307,20 @@ def gold_node_ids(run_test: str) -> list[str]:
                     continue
                 parts = word.split(".")
                 # tests.test_black.BlackTestCase.test_x -> tests/test_black.py::BlackTestCase::test_x
-                for cut in range(len(parts), 0, -1):
-                    if parts[cut - 1].startswith("test"):
-                        module = "/".join(parts[:cut]) + ".py"
-                        rest = parts[cut:]
-                        if rest:
-                            ids.append("::".join([module, *rest]))
-                            break
+                cuts = [c for c in range(len(parts) - 1, 0, -1)]
+                found = [
+                    c for c in cuts if root and (root / ("/".join(parts[:c]) + ".py")).is_file()
+                ]
+                found = found or [c for c in cuts if _TEST_MODULE.search(parts[c - 1])]
+                if found:
+                    cut = found[0]
+                    ids.append("::".join(["/".join(parts[:cut]) + ".py", *parts[cut:]]))
         else:
             ids += [w for w in words if "::" in w or w.endswith(".py")]
-    return ids
+    # unittest runs any method it is named (scrapy-1 names a helper, ``_get_spiderargs``);
+    # pytest collects only test methods, and a name it can't find fails the whole run.
+    collectable = [i for i in ids if "::" not in i or i.rsplit("::", 1)[1].startswith("test")]
+    return collectable or ids
 
 
 def _git(repo: Path, *args: str, timeout: float = 900.0) -> str:
@@ -160,11 +352,22 @@ class BugsInPySuite:
         self.cache = cache
         self.projects = projects
         self.data = data or cache / "BugsInPy"
+        # ``check --jobs`` prepares several tasks at once: one clone per project.
+        self._locks: dict[str, threading.Lock] = {}
+        self._locks_guard = threading.Lock()
+
+    def _lock(self, key: str) -> threading.Lock:
+        with self._locks_guard:
+            return self._locks.setdefault(key, threading.Lock())
 
     # --- data -------------------------------------------------------------
 
     def fetch(self) -> Path:
         """Clone (or reuse) the BugsInPy data repository."""
+        with self._lock("data"):
+            return self._fetch()
+
+    def _fetch(self) -> Path:
         if not (self.data / "projects").is_dir():
             self.data.parent.mkdir(parents=True, exist_ok=True)
             subprocess.run(  # nosec: B603, B607 - fixed argv
@@ -219,6 +422,10 @@ class BugsInPySuite:
     # --- workspace --------------------------------------------------------
 
     def _repo(self, task: BenchTask) -> Path:
+        with self._lock(f"repo:{task.group}"):
+            return self._clone(task)
+
+    def _clone(self, task: BenchTask) -> Path:
         repo = self.cache / "repos" / task.group
         if not (repo / "HEAD").exists() and not (repo / ".git").exists():
             repo.parent.mkdir(parents=True, exist_ok=True)
@@ -236,8 +443,15 @@ class BugsInPySuite:
             tar.extractall(dest, filter="data")
         archive.unlink()
 
+    def image_tag(self, task: BenchTask) -> str:
+        return f"{docker_env.IMAGE_REPO}/{self.name}:{task.id.lower()}"
+
+    def drop_image(self, task: BenchTask) -> None:
+        """Remove the task's environment image (``check --prune-images``)."""
+        docker_env.remove_image(self.image_tag(task))
+
     def _image(self, task: BenchTask, root: Path) -> str:
-        tag = f"{docker_env.IMAGE_REPO}/{self.name}:{task.id.lower()}"
+        tag = self.image_tag(task)
         if docker_env.image_exists(tag):
             return tag
         bug = self._bug_dir(task.group, task.id.rsplit("-", 1)[1])
@@ -254,21 +468,17 @@ class BugsInPySuite:
         with docker_env.container(
             docker_env.base_image(task.python), name=name, workdir=root, env=docker_env.env_flag()
         ):
-            # The exact freeze first, with no resolving (new transitive versions break old
-            # code); a pin that fails then goes one at a time so one bad line only skips.
-            (root.parent / "requirements.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-            exec_all = f"python -m pip install -q --no-deps -r {shlex.quote(str(root.parent / 'requirements.txt'))}"
-            try:
-                docker_env.exec_in(name, exec_all, workdir=root)
-            except docker_env.DockerError:
-                for line in lines:
-                    docker_env.exec_in(
-                        name,
-                        "python -m pip install -q --no-deps " + shlex.quote(line) + " || true",
-                        workdir=root,
-                    )
-            for command in setup_commands(setup):
+            # The exact freeze, with no resolving (new transitive versions break old code).
+            self._install_frozen(name, root, lines)
+            setup_lines = setup_commands(setup)
+            for command in setup_lines:
                 docker_env.exec_in(name, command + " || true", workdir=root)
+            self._install_missing(
+                name,
+                root,
+                installs_self=any(map(_installs_self, setup_lines)),
+                project=task.group,
+            )
             docker_env.exec_in(
                 name,
                 "python -c 'import pytest' 2>/dev/null || python -m pip install -q pytest; "
@@ -277,6 +487,162 @@ class BugsInPySuite:
             )
             docker_env.commit(name, tag)
         return tag
+
+    @staticmethod
+    def _install_frozen(name: str, root: Path, lines: list[str]) -> None:
+        """BugsInPy's freeze in one pip call, dropping each pin pip names as the blocker.
+
+        One dead pin (a yanked ``mysql-connector-python==8.0.20`` among luigi's 195)
+        used to send every line through its own pip call. Now the pin pip reports is
+        set aside and the rest go in again together; set-aside pins then try their
+        stand-ins (:func:`pin_fallbacks`) one by one. When pip's message names no pin,
+        what is left goes one line at a time, as before.
+        """
+        req = root.parent / "requirements.txt"
+        left = [cap_newer(line) for line in lines]
+        dropped: list[str] = []
+        for _ in range(_MAX_DROPS):
+            req.write_text("\n".join(left) + "\n", encoding="utf-8")
+            code, output = docker_env.exec_output(
+                name, f"{_FROZEN_PIP} -r {shlex.quote(str(req))}", workdir=root
+            )
+            if code == 0:
+                left = []
+                break
+            # pip's own message, whole: its "ignored versions" line can run to 30 KB.
+            blocker = blocking_pin(output, left)
+            if blocker is None:
+                break
+            left.remove(blocker)
+            dropped.append(blocker)
+        for line in [*left, *dropped]:
+            tries = [line, *pin_fallbacks(line)] if line in dropped else [line]
+            docker_env.exec_in(
+                name,
+                " || ".join(f"{_FROZEN_PIP} " + shlex.quote(t) for t in tries) + " || true",
+                workdir=root,
+            )
+
+    @staticmethod
+    def _declared_deps(name: str, root: Path) -> dict[str, list[str]] | None:
+        """``setup.py egg_info``'s requires.txt by section ("" is install_requires).
+
+        Read without building the project (pandas' C build takes minutes, and
+        ``prepare`` builds it anyway). None when there is no setup.py or it fails.
+        """
+        if not (root / "setup.py").is_file():
+            return None
+        info = root.parent / "egg-info"
+        info.mkdir(exist_ok=True)
+        code, _ = docker_env.exec_output(
+            name,
+            f"python setup.py -q egg_info --egg-base {shlex.quote(str(info))}",
+            workdir=root,
+            timeout=600,
+        )
+        found = sorted(info.glob("*.egg-info/requires.txt"))
+        if code != 0 or not found:
+            return None
+        sections: dict[str, list[str]] = {"": []}
+        current = ""
+        for line in read_any(found[0]).splitlines():
+            if line.startswith("["):
+                current = line.strip("[]").split(":", 1)[0]
+                sections.setdefault(current, [])
+            elif line.strip():
+                sections[current].append(line.strip())
+        return sections
+
+    @staticmethod
+    def _install_missing(
+        name: str, root: Path, *, installs_self: bool = False, project: str = ""
+    ) -> None:
+        """What BugsInPy's freeze left out, never changing a version it pinned.
+
+        BugsInPy's setup.sh installs the project itself (``setup.py develop``), which
+        pulls dependencies the freeze missed (cookiecutter needs ``future``), and the
+        project's tests need test-only packages (pytest-mock, python_toolbox). Both go
+        in under a constraints file from ``pip freeze``: an unpinned ``pytest-mock``
+        resolves to a release that fits the old pytest, and a project pin that clashes
+        with the freeze (keras wants keras_applications 1.0.4, TensorFlow needs 1.0.8)
+        fails and is skipped rather than downgrading the working environment.
+        """
+        packaged = (root / "setup.py").is_file() or (root / "pyproject.toml").is_file()
+        extras = declared_test_extras(root)
+        wanted = test_requirements(root)
+        if not wanted and not packaged:
+            return
+        folder = root.parent
+        constraints = folder / "constraints.txt"
+        frozen = docker_env.exec_in(name, "python -m pip freeze", workdir=root)
+        constraints.write_text(
+            "\n".join(line for line in frozen.splitlines() if "==" in line) + "\n",
+            encoding="utf-8",
+        )
+        pip = f"python -m pip install -q -c {shlex.quote(str(constraints))} "
+        quiet = " >/dev/null 2>&1 || true"
+        declared = BugsInPySuite._declared_deps(name, root) if packaged else None
+        if declared is not None:
+            # Dependencies and test extras from egg_info, without building the project.
+            deps = list(declared[""]) if not installs_self else []
+            deps += [d for e in extras for d in declared.get(e, [])]
+            wanted = [*deps, *(w for w in wanted if w not in deps)]
+            extras = []
+        elif packaged and not installs_self:
+            # Skipped when setup.sh already built it (matplotlib): C builds take minutes.
+            docker_env.exec_in(name, pip + "--no-build-isolation -e ." + quiet, workdir=root)
+        if wanted:
+            (folder / "test-requirements.txt").write_text("\n".join(wanted) + "\n", "utf-8")
+            try:
+                # Time-boxed: under a long freeze pip's resolver can backtrack for an hour
+                # (pandas' dev requirements).
+                docker_env.exec_in(
+                    name,
+                    f"timeout {_RESOLVE_S} "
+                    + pip
+                    + "-r "
+                    + shlex.quote(str(folder / "test-requirements.txt")),
+                    workdir=root,
+                )
+            except docker_env.DockerError:
+                # One at a time, still resolved under the constraints (with --no-deps an
+                # unpinned pytest-timeout came in at 2.4, which needs pytest 7): what fits
+                # goes in, the rest is skipped.
+                for line in wanted:
+                    docker_env.exec_in(
+                        name, "timeout 120 " + pip + shlex.quote(line) + quiet, workdir=root
+                    )
+        if packaged:
+            for extra in extras:
+                docker_env.exec_in(
+                    name, pip + f"--no-build-isolation -e '.[{extra}]'" + quiet, workdir=root
+                )
+        # Packages put in with --no-deps can miss their own dependencies (pytest-xdist
+        # without execnet breaks every pandas run): ``pip check`` names them.
+        for _ in range(2):
+            _, report = docker_env.exec_output(name, "python -m pip check", workdir=root)
+            # A plugin too new for the frozen pytest (pytest-xdist 3.6 under pytest 5.4)
+            # stops every run: swap it for the newest release that fits, or drop it.
+            for plugin in clashing_plugins(report):
+                fresh = folder / "constraints-fresh.txt"
+                docker_env.exec_in(
+                    name,
+                    f"python -m pip uninstall -q -y {shlex.quote(plugin)} ; "
+                    f"python -m pip freeze | grep '==' > {shlex.quote(str(fresh))} ; "
+                    f"python -m pip install -q -c {shlex.quote(str(fresh))} --prefer-binary "
+                    + shlex.quote(plugin)
+                    + quiet,
+                    workdir=root,
+                )
+            # Not the project itself: ``prepare`` installs it from the folder.
+            missing = [m for m in missing_from_check(report) if not _same_name(m, project)]
+            if not missing:
+                break
+            docker_env.exec_in(
+                name,
+                " ; ".join(pip + "--prefer-binary " + shlex.quote(m) + quiet for m in missing),
+                workdir=root,
+            )
 
     @contextmanager
     def prepare(self, task: BenchTask) -> Iterator[Workspace]:
@@ -309,12 +675,21 @@ class BugsInPySuite:
                 timeout=120,
                 check=False,
             )
-            if undone.returncode != 0:
-                raise RuntimeError(f"could not undo the fix: {undone.stderr.strip()[-400:]}")
             for src in fixed_files:
-                buggy_files[src] = (undo / src.relative_to(root)).read_text(
-                    encoding="utf-8", errors="replace"
-                )
+                if undone.returncode == 0:
+                    buggy_files[src] = (undo / src.relative_to(root)).read_text(
+                        encoding="utf-8", errors="replace"
+                    )
+                else:
+                    # A few BugsInPy patches don't fit their own fixed commit (pandas-17's
+                    # rewrites the whole file): the buggy commit's file is the ground truth.
+                    rel = src.relative_to(root).as_posix()
+                    try:
+                        buggy_files[src] = _git(repo, "show", f"{task.meta['buggy']}:{rel}")
+                    except RuntimeError:
+                        raise RuntimeError(
+                            f"could not undo the fix: {undone.stderr.strip()[-400:]}"
+                        ) from None
             # The developer's bug-revealing tests: kept aside, buggy-commit text in the folder.
             gold: dict[Path, str] = {}
             for rel in filter(None, task.meta.get("test_file", "").split(";")):
@@ -347,9 +722,11 @@ class BugsInPySuite:
                     buggy_files=buggy_files,
                     fixed_files=fixed_files,
                     gold_tests=gold,
-                    gold_test_ids=gold_node_ids(read_any(bug / "run_test.sh")),
+                    gold_test_ids=gold_node_ids(read_any(bug / "run_test.sh"), root),
                     # Same flags for every project: its addopts may need plugins we skip.
-                    pytest_args=["-o", "addopts="],
+                    # One token: pytest < 3.3 reads ``-o`` as nargs="*", so a separate
+                    # value would swallow the test paths that follow it.
+                    pytest_args=["--override-ini=addopts=", *_NO_PLUGINS],
                     image=image,
                     python_version=task.python,
                 )

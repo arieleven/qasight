@@ -2,7 +2,7 @@
 type: spec
 status: current
 created: 2026-12-05
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # Outside Benchmarks for Test Writing - 2026-12-05
@@ -23,7 +23,7 @@ The test-writing pipeline was tuned on a score we wrote (planted-bug quality, th
 | Real-fault detection as the headline | Tests are written on the **fixed** code. They count only if they pass 5 runs in a row there. The task is **detected** when one of them fails on the **buggy** code. The buggy version is the fixed tree with only the source patch undone. The developer's bug-revealing test files are put back to their buggy-commit text so the model can't see the answer. | Defects4J studies of generated tests (Shamshiri et al., ASE 2015); Meta TestGen-LLM's 5-run flakiness filter |
 | Standard metrics | mutmut 3.10 mutation score (`killed + timeout` over `total - skipped`), coverage.py line and branch coverage, 5-run stability. | mutmut, coverage.py; what TestGenEval reports |
 | Valid tasks only | `test-bench check` runs the developer's own test with no model: it must pass on fixed and fail on buggy in our environment. Only tasks that pass are run. | SWT-bench and SWE-bench gold validation |
-| Frozen held-out set | `bench/splits/<suite>.json` is drawn once, by **project**, so no project has tasks on both sides. A hash of both lists catches edits. BugsInPy: 157 tune tasks, 72 held-out (black, cookiecutter, httpie, scrapy). | Held-out test sets, with grouped splits to avoid leakage |
+| Frozen held-out set | `bench/splits/<suite>.json` is drawn once and a hash of its lists catches edits. BugsInPy was first split by project (157 tune, 72 held out of 229); since 2026-12-06 it is split from the checked list, stratified with a per-project cap and a reserve: [BugsInPy Full Check and Split - 2026-12-06](BugsInPy%20Full%20Check%20and%20Split%20-%202026-12-06.md). | Held-out test sets, with grouped splits to avoid leakage |
 | Counted looks | Each held-out run is logged per score version (`~/.cache/qasight/bench/holdout-looks.jsonl`). After 3 looks, a run needs `--extra-look` and the report says how many looks came before. | Adaptive overfitting; the reason Kaggle hides its private leaderboard |
 | Versioned score | `score_version.py`: every record carries `score_version`. A unit test pins the fingerprint of the scoring code (`assess.py`, `mutation.py`, `checks.py`, with comments and docstrings dropped). Changing how scoring works fails CI until the version is bumped. A local edit stamps `+dev.<hash>`. | Freeze the metric before tuning |
 | Honest error bars | Wilson 95% interval on every detection rate. Paired solvers are compared with McNemar's exact test. Inspect AI reports the standard error. | Small-sample reporting |

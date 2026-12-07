@@ -59,7 +59,9 @@ def fault_detection(
     )
     if not stable:
         note = (
-            "no test passed all runs on the fixed code" if first.reported else "tests did not run"
+            "no test passed all runs on the fixed code"
+            if first.reported
+            else "tests did not run: " + _why_not_run(first)
         )
         return FaultResult(False, 0, steady.flaky, failing_fixed, note=note)
     workspace.use("buggy")
@@ -96,6 +98,15 @@ def fault_detection(
     )
 
 
+def _why_not_run(run: Any) -> str:
+    """The run's own reason, so a broken environment is recorded as one."""
+    if run.timed_out:
+        return "timed out"
+    lines = [line.strip() for line in str(run.output).splitlines() if line.strip()]
+    errors = [line for line in lines if "Error" in line or line.startswith(("E ", "ERROR"))]
+    return ((errors or lines or ["no output"])[-1])[:200]
+
+
 def gold_check(workspace: Workspace, runner: Runner) -> dict[str, Any]:
     """The developers' own test must pass on fixed and fail on buggy, or the task is broken."""
     before = {
@@ -116,7 +127,16 @@ def gold_check(workspace: Workspace, runner: Runner) -> dict[str, Any]:
             else:
                 path.write_text(old, encoding="utf-8")
     ok = found.detected and not found.failing_on_fixed
-    return {"ok": ok, **asdict(found)}
+    data = asdict(found)
+    if not ok and not data.get("note"):
+        # Say why, so an unreproducible task is recorded with a reason.
+        if found.failing_on_fixed:
+            data["note"] = "gold test fails on the fixed code: " + ", ".join(
+                found.failing_on_fixed[:3]
+            )
+        elif not found.detected:
+            data["note"] = "gold test passes on the buggy code too"
+    return {"ok": ok, **data}
 
 
 def assess_tests(

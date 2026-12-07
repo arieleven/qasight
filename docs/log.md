@@ -2,7 +2,7 @@
 type: log
 status: current
 created: 2026-10-07
-updated: 2026-12-05
+updated: 2026-12-07
 ---
 
 # Vault log
@@ -336,3 +336,7 @@ New note [Outside Benchmarks for Test Writing - 2026-12-05](Specs%20&%20ADRs/Out
 ## 2026-12-05: test-writing engines
 
 New note [Test-Writing Engines - 2026-12-05](Specs%20&%20ADRs/Test-Writing%20Engines%20-%202026-12-05.md), linked from the Specs README, the Agent Context Guide and the docs site menu.
+
+## 2026-12-06: BugsInPy full check and split
+
+New note [BugsInPy Full Check and Split - 2026-12-06](Specs%20&%20ADRs/BugsInPy%20Full%20Check%20and%20Split%20-%202026-12-06.md), linked from the Specs README, the Agent Context Guide, the Outside Benchmarks note and the docs site menu.

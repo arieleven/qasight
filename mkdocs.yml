@@ -147,6 +147,7 @@ nav:
       - Mixed Models and Raise the Bar: Specs & ADRs/Mixed Models and Raise the Bar - 2026-12-05.md
       - Overall Test Score: Specs & ADRs/Overall Test Score - 2026-12-05.md
       - Outside Benchmarks for Test Writing: Specs & ADRs/Outside Benchmarks for Test Writing - 2026-12-05.md
+      - BugsInPy Full Check and Split: Specs & ADRs/BugsInPy Full Check and Split - 2026-12-06.md
       - Test-Writing Engines: Specs & ADRs/Test-Writing Engines - 2026-12-05.md
       - Affected Test Selection: Specs & ADRs/Affected Test Selection - 2026-10-30.md
       - Resource Pools and Leases: Specs & ADRs/Resource Pools and Leases - 2026-10-26.md

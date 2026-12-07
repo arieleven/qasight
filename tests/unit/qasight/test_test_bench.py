@@ -91,6 +91,47 @@ def test_frozen_split_refuses_edits_and_redraws(tmp_path):
         splits.load("missing", tmp_path)
 
 
+def test_stratified_split_caps_projects_and_keeps_a_reserve(tmp_path):
+    tasks = _tasks({"big": 100, "mid": 10, "tiny": 2, "whole": 6, "dead": 3})
+    checked = [t for t in tasks if t != "mid-9" and not t.startswith("dead")]
+    made = splits.make_stratified(
+        "x",
+        tasks,
+        checked,
+        holdout_groups=["whole"],
+        pinned_tune=["mid-0", "mid-1", "mid-2"],
+        why_excluded={"mid-9": "gold test passes on the buggy code too"},
+        cap=20,
+    )
+    held = {g: sum(1 for t in made.holdout if tasks[t] == g) for g in ("big", "mid", "tiny")}
+    assert held == {"big": 20, "mid": 3, "tiny": 1}  # 30 % capped at 20; round(0.6) = 1
+    assert len([t for t in made.reserve if tasks[t] == "big"]) == 10
+    assert all(f"whole-{i}" in made.holdout for i in range(6))
+    assert {"mid-0", "mid-1", "mid-2"} <= set(made.tune)
+    assert made.excluded["mid-9"].startswith("gold test")
+    assert made.excluded["dead-0"] == "not checked"
+    assert made.groups == {"big": "mixed", "mid": "mixed", "tiny": "mixed", "whole": "holdout"}
+    assert made.tier("whole-0", "whole") == "unseen-project"
+    assert made.tier(made.holdout[0], "big") == "unseen-bug"
+    sides = [made.tune, made.holdout, made.reserve]
+    assert sum(map(len, sides)) == len(checked)
+    # Dropping one project doesn't reshuffle the others.
+    fewer = splits.make_stratified("x", {t: g for t, g in tasks.items() if g != "tiny"}, checked)
+    again = splits.make_stratified("x", tasks, checked)
+    assert [t for t in fewer.holdout if tasks[t] == "big"] == [
+        t for t in again.holdout if tasks[t] == "big"
+    ]
+    splits.save(made, tmp_path)
+    loaded = splits.load("x", tmp_path)
+    assert loaded.ids("reserve") == made.reserve
+    path = splits.manifest_path("x", tmp_path)
+    data = json.loads(path.read_text())
+    data["tune"].append(data["reserve"].pop())
+    path.write_text(json.dumps(data))
+    with pytest.raises(splits.SplitError, match="edited"):
+        splits.load("x", tmp_path)
+
+
 def test_holdout_looks_are_counted_and_capped(tmp_path):
     for n in range(splits.MAX_LOOKS):
         assert splits.check_look(tmp_path, "x", "v1", extra=False) == n
@@ -338,6 +379,13 @@ def test_cli_suites_split_and_check(tmp_path, monkeypatch):
     assert checked.exit_code == 0, checked.output
     assert json.loads(checked.stdout)["ok"] == 1
     assert json.loads((tmp_path / "shop-validated.json").read_text())["shop-money"]["ok"]
+    # Checks run several at once and keep each task's result.
+    both = runner.invoke(
+        app, ["test-bench", "check", "shop", "--split", "all", "-j", "2", "--json"]
+    )
+    assert both.exit_code == 0, both.output
+    assert json.loads(both.stdout)["checked"] == 3
+    assert len(json.loads((tmp_path / "shop-validated.json").read_text())) == 3
     refused = runner.invoke(
         app,
         ["test-bench", "run", "shop", "--split", "tune", "--id", "shop-tax", "--solver", "gold"],
@@ -621,3 +669,77 @@ def test_auto_mode_falls_back_to_the_side_image_on_38(tmp_path, monkeypatch):
     pynguin_docker.run(tmp_path / "p", "m.py", task_image="i", python_version="3.8.3", mode="image")
     assert calls == [("image", "pynguin==0.17.0")]
     assert pynguin_docker.run(tmp_path, "m.py", task_image="i", python_version="?").error
+
+
+def test_test_requirements_read_project_files_and_tox(tmp_path):
+    (tmp_path / "test_requirements.txt").write_text(
+        "pytest\npytest-mock  # fixtures\n-r other.txt\nflake8\nfreezegun>=0.3\n"
+    )
+    (tmp_path / "tox.ini").write_text(
+        "[tox]\nenvlist = py36\n\n[testenv]\ndeps =\n    python_toolbox\n    py27: mock\n"
+        "    -e .\ncommands = pytest\n"
+    )
+    assert bugsinpy.test_requirements(tmp_path) == [
+        "pytest",
+        "pytest-mock",
+        "freezegun>=0.3",
+        "python_toolbox",
+    ]
+    assert bugsinpy.test_requirements(tmp_path / "missing") == []
+
+
+def test_pin_fallbacks_for_yanked_releases():
+    assert bugsinpy.pin_fallbacks("numpy==1.19.0rc2") == ["numpy==1.19.0", "numpy~=1.19.0"]
+    assert bugsinpy.pin_fallbacks("six==1.15") == ["six~=1.15.0"]
+    assert bugsinpy.pin_fallbacks("requests>=2") == []
+
+
+def test_blocking_pin_and_self_install_and_extras(tmp_path):
+    message = (
+        "ERROR: Ignored the following versions ...\n"
+        "ERROR: No matching distribution found for mysql-connector-python==8.0.20\n"
+    )
+    lines = ["six==1.15.0", "mysql_connector_python==8.0.20"]
+    assert bugsinpy.blocking_pin(message, lines) == "mysql_connector_python==8.0.20"
+    assert bugsinpy.blocking_pin("ERROR: Failed building wheel for PyYAML", ["pyyaml==5.1"])
+    assert bugsinpy.blocking_pin("some other failure", lines) is None
+    assert bugsinpy._installs_self("python -mpip install -ve .")
+    assert bugsinpy._installs_self("pip install -e .[test]")
+    assert not bugsinpy._installs_self("pip install pytest==3.10.1")
+    (tmp_path / "setup.py").write_text("setup(extras_require={'tests': ['pytest']})")
+    assert bugsinpy.declared_test_extras(tmp_path) == ["tests"]
+
+
+def test_gold_node_ids_skip_helpers_pytest_cannot_collect():
+    run = (
+        "python -m unittest -q tests.test_offsite.TestOffsite4._get_spiderargs\n"
+        "python -m unittest -q tests.test_offsite.TestOffsite4.test_process_output\n"
+    )
+    assert bugsinpy.gold_node_ids(run) == [
+        "tests/test_offsite.py::TestOffsite4::test_process_output"
+    ]
+
+
+def test_missing_from_pip_check_and_cython_cap():
+    report = (
+        "pytest-xdist 1.31.0 requires execnet>=1.1, which is not installed.\n"
+        "baz 2 has requirement six>=1, but you have six 0.9.\n"
+    )
+    assert bugsinpy.missing_from_check(report) == ["execnet>=1.1"]
+    assert bugsinpy.cap_newer("cython>=0.25") == "cython>=0.25,<3"
+    assert bugsinpy.cap_newer("Cython==0.29.21") == "Cython==0.29.21"
+    assert bugsinpy.cap_newer("six") == "six"
+    assert (
+        bugsinpy.cap_newer('importlib_metadata>=0.20; python_version < "3.8"')
+        == 'importlib_metadata>=0.20,<5; python_version < "3.8"'
+    )
+
+
+def test_env_flag_keeps_new_gcc_warnings_from_failing_old_c_builds() -> None:
+    from qasight.services.test_writing.bench import docker_env
+
+    flags = docker_env.env_flag()["CFLAGS"].split()
+    # pandas builds with -Werror; gcc 12 flags its Cython output with array-bounds.
+    assert "-Wno-error=array-bounds" in flags
+    assert flags[0] == "-O0"
+    assert all(f.startswith("-Wno-error=") for f in flags[1:])
